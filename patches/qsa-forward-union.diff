@@ -1,0 +1,81 @@
+--- qsa.py.bak.union	2026-12-06 15:35:52.690000000 +0000
++++ qsa.py	2026-12-06 15:35:52.722000000 +0000
+@@ -4,6 +4,7 @@
+ 
+ from __future__ import annotations
+ 
++import os
+ from typing import ClassVar, cast
+ 
+ import torch
+@@ -250,6 +251,13 @@
+             sinks,
+         )
+         self.kv_cache_dtype = real_kv_cache_dtype
++        self._single_request = False
++        try:
++            self._single_request = (
++                get_current_vllm_config().scheduler_config.max_num_seqs == 1
++            )
++        except Exception:
++            self._single_request = False
+         if not is_flash_attn_varlen_func_available():
+             raise NotImplementedError("Qwen4Exp QSA requires FlashAttention")
+         if self.dcp_world_size != 1:
+@@ -435,17 +443,47 @@
+ 
+         from .ops.qsa import qsa_sparse_paged_attention
+ 
+-        qsa_sparse_paged_attention(
+-            query[:num_tokens],
+-            key_cache,
+-            value_cache,
+-            logical_indices,
+-            attn_metadata.block_table,
+-            token_to_req,
+-            output[:num_tokens],
+-        )
++        if self._use_union_path(
++            num_tokens, logical_indices, key_cache, value_cache
++        ):
++            from .ops.qsa_union import qsa_sparse_paged_attention_union
++
++            qsa_sparse_paged_attention_union(
++                query[:num_tokens],
++                key_cache,
++                value_cache,
++                logical_indices,
++                attn_metadata.block_table,
++                token_to_req,
++                output[:num_tokens],
++            )
++        else:
++            qsa_sparse_paged_attention(
++                query[:num_tokens],
++                key_cache,
++                value_cache,
++                logical_indices,
++                attn_metadata.block_table,
++                token_to_req,
++                output[:num_tokens],
++            )
+         return output
+ 
++    def _use_union_path(self, num_tokens, logical_indices, key_cache, value_cache):
++        if os.environ.get("VLLM_QSA_UNION", "1") == "0":
++            return False
++        return (
++            self._single_request
++            and num_tokens >= 256
++            and num_tokens % 2 == 0
++            and logical_indices.shape[1] == 2051
++            and key_cache.dtype == torch.bfloat16
++            and value_cache.dtype == torch.bfloat16
++            and key_cache.shape[2] == 2
++            and key_cache.shape[3] == 256
++            and not torch.cuda.is_current_stream_capturing()
++        )
++
+ 
+ class Qwen4ExpQSAAttention(Qwen3NextAttention, AttentionLayerBase):
+     """Merged Qwen full-attention owner with a QSA index side branch."""

@@ -141,15 +141,59 @@ Mini 的 prefill 做到 llama.cpp 的 5.9×、decode 1.88×，约 80% 带宽。
   方法论（rocprof-compute 计数器 → LLM 分析 → 候选 → 验证）。
 - 注意：不能直接调用 Neon；这里借的是结构和流程。
 
-## 下一步（明确）
+## 集成与崩溃修复（2026-12-06）
 
-1. 在 indexer 的 `_select` 里保留 **block 级选择**（`expand=False` 之前的
-   512 个 block id），union 在 block 上做，比 token 级便宜 4×。
-2. 写 Triton union-build：每个 tile 用二分查找去重（不用全局 sort），输出
-   union block list + membership，目标 <0.5ms、无 host sync。
-3. 集成到 `qsa_sparse_paged_attention`：按 `query_start_loc` 分 tile、低重叠
-   回退 per-row。
-4. 真实索引 + 端到端 32K/256K A/B；目标净 1.5×+，32K 整体 −7~−8%。
+已把 `patches/qsa_union.py` 集成进 vLLM（venv 的
+`vllm/models/qwen4_exp/amd/ops/qsa_union.py`），在 `forward_qsa` 里按
+`_use_union_path` 分流；条件：单请求、`num_tokens >= 256` 且为偶数、
+`logical_indices` 宽 2051、bf16 KV、形状 `(blocks, 1056, 2, 256)`、非
+cudagraph capture。`VLLM_QSA_UNION=0` 可关闭。
+
+第一次 256K 端到端跑挂了 EngineCore。dmesg 是 `no-retry page fault`
+（`PERMISSION_FAULTS: 0x3`、`RW: 0x0`、client TCP），日志根因是
+`hipErrorIllegalAddress`；不是 OOM，也没有 GPU reset/AER/ring timeout。
+
+根因：**`physical_page * stride_k_block` 的 int32 溢出**。QSA KV 视图是
+`(1089, 1056, 2, 256)`，`stride = (11,151,360, 1024, 512, 1)`；2^31 /
+11,151,360 ≈ **192.6**，即物理页号 ≥193 就溢出。32K 首 chunk 实测
+`btmax=12`；256K 请求持有约 246 页，prefill 到约 193×1056 ≈ **204K token**
+时越过阈值——与“32K 正常、256K 约 23s 后崩”吻合。参考实现
+`_qsa_sparse_paged_gqa_splitk_kernel` 早就有
+`safe_page = ... .to(tl.int64)`，注释写明 “can overflow int32 for large
+caches”；union 原型漏了这一步。
+
+修复（`patches/qsa_union.py`）：
+
+- union 和 tail 两处都先 `tl.maximum(phys, 0).to(tl.int64)` 再乘 stride；
+- 补 `tok < TW * PAGE` / `ttok < TW * PAGE`，对齐参考 kernel 的
+  `logical_page < PAGE_TABLE_WIDTH`；
+- 保留两个默认关闭的诊断开关：`VLLM_QSA_STAGE_SYNC=1`（在 pre/build/kernel
+  三处硬同步，用于把 fault 归因到阶段）和 `VLLM_QSA_DEBUG=1`（一次性打印
+  形状/stride/索引范围/union 长度）。
+
+修复后（1M profile，chunk 8192，0.95，单流，8 输出）：
+
+| 场景 | TTFT | prefill | decode | 基线（无 union） | 增益 |
+|---|---:|---:|---:|---:|---:|
+| 32K 冷 | 5.73s | 5,694 | 89.0 | — | — |
+| 32K 热 | 5.10s | 6,400 | 88.9 | 5,918–5,959 | **+7.4~8.1%** |
+| 256K A | 65.4s | 3,963 | 86.5 | 3,786–3,832 | +3.4~4.7% |
+| 256K B | 66.1s | 3,920 | 87.3 | 同上 | +2.3~3.5% |
+
+结论：崩溃修复，union 可以安全默认开启；32K 有 ~8% 收益，256K 只有 ~3–5%。
+原因推断：长上下文下相邻行的 block 重叠下降，并集接近单行的 2×，masked
+dot 的无效 MAC 也接近 2×，把 kernel 的 1.56× 优势吃掉。256K 仍是 ~3.95K，
+离 5K 目标有距离；QSA 只占 prefill 约 23%，单靠这一项到不了 5K。
+
+## 下一步
+
+1. Triton union-build 替换 torch build（现在 0.97ms；目标 <0.5ms）。
+2. 低重叠回退：按 tile 的 `ulen / (R*TOPK)` 决定走 union 还是 per-row
+   split-K，避免长上下文做 2× 无效 MAC。
+3. 启动时对 union kernel 做 JIT warmup，消掉首请求 ~11% 的编译尖峰。
+4. 256K 要冲 5K，需要动 MoE/GDN/indexer（QSA 只占 ~23%）。
+5. 复测 1M 全窗口（物理页号会超过 193，修复后的 int64 路径需要一次
+   1M 验证）。
 
 ## 复现
 

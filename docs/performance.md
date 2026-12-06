@@ -108,6 +108,23 @@ site-packages；不带该环境变量重启会退回旧配置。详见
 fp8 KV 在 gfx90a 无 FP8 ALU，长 prefill 是软件模拟；只作为容量档。
 AMD MI350 的 -1~10% 是 gfx950 原生 FP8，不能外推。
 
+## QSA tile-union（2026-12-06）
+
+相邻两行共享选中 block 的并集，一次遍历完成 masked online softmax，并把
+每行 3 个 tail token 并入同一个 softmax。单流、1M profile、chunk 8192、0.95，
+基线含上面的 MoE 8192 配置：
+
+| 场景 | TTFT | prefill | decode | 对无 union 基线 |
+|---|---:|---:|---:|---:|
+| 32K 热 | 5.10s | 6,400 | 88.9 | 5,918–5,959 → **+7.4~8.1%** |
+| 259K | 65.4–66.1s | 3,920–3,963 | 86.5–87.3 | 3,786–3,832 → **+2.3~4.7%** |
+
+首次 256K 集成因 `physical_page * block_stride` 的 int32 溢出触发
+`hipErrorIllegalAddress`（QSA KV 的 block stride 是 11,151,360 元素，
+物理页号 ≥193 即溢出）；改成 int64 后通过。长上下文收益缩小，因为相邻行
+的 block 重叠下降，并集接近单行的 2×，masked dot 的无效计算也接近 2×。
+详见 [results/2026-12-06-qwen4-qsa-tile-union-prototype.md](../results/2026-12-06-qwen4-qsa-tile-union-prototype.md)。
+
 ## 短上下文
 
 8K 上下文的 64 token 请求在 1.6 s 内完成，端到端约 40 tok/s。这个数字包含 prefill 和首个 decode 的调度开销，不是纯 decode 吞吐。
