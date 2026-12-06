@@ -19,6 +19,8 @@
 | `quality_logprob.py` | 取首 token 的 top-2 logprobs，判断是否 near-tie |
 | `compare_indexer_dump.py` | 用真实 indexer dump 对比原 kernel 与分块 GEMM 的 logits/top-k |
 | `compare_quality.py` | 对比优化/基线两套 greedy 输出 |
+| `check_indexer_pack_bitexact.py` | 真实 dump 上对比 packed scorer 与 paged scorer 的 bit-exact |
+| `bench_indexer_pack.py` | pack + packed scorer 微基准（真实页表） |
 | `quantize_qwen4_dense_w8a8.py` | QSA qkv/o + GDN out_proj 的 dense int8 变体（已验证为负结果，保留作记录） |
 
 ## 运行顺序

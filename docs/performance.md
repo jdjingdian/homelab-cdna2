@@ -144,6 +144,10 @@ decode 不变（86.9–92.1）。1M 的 late chunk 会把 indexer 行切片压�
 kernel，覆盖 decode）。详见
 [results/2026-12-07-qwen4-qsa-indexer-gemm.md](../results/2026-12-07-qwen4-qsa-indexer-gemm.md)。
 
+> 2026-12-07 复核：部署的 `qsa_indexer_gemm` 默认曾是 `block_n=64`；
+> 改成 **128** 后 scorer 再快 2.4–2.8×（同 BN 下 paged 与 packed 等价）。
+> K 连续化本身只有 0–7%，pack 默认关闭（省 67MB buffer + 两个 kernel）。
+
 > 注：该节的 union / union+indexer 200W 数字对应 2026-12-07 质量修复前的
 > union（输出 stride bug）；修复后的数字见下面的 160W 一节。indexer 本身
 > 在真实 256K 数据和端到端 greedy 上均验证无损。
@@ -154,13 +158,12 @@ kernel，覆盖 decode）。详见
 下表是**质量修复后**的数字（indexer + union；union 已修输出 stride 和前
 2048 token 两个 bug）：
 
-| 场景 | 200W（修复前，仅参考） | 160W（修复后） |
+| 场景 | 200W（修复前，仅参考） | 160W（修复后，BN128） |
 |---|---:|---:|
-| 32K 热 | 6,906 | **5,400** |
-| 256K | 5,693 | **4,253**（背靠背 3.9–4.3K，受 HBM 温度影响） |
-| indexer only 32K | — | 5,191 |
-| indexer only 256K | — | 3,687 |
+| 32K 热 | 6,906 | **5,590** |
+| 256K | 5,693 | **4,393 median**（4.0–4.78K，HBM 热波动） |
 
+indexer-only 的旧 BN64 值是 32K 5,191 / 256K 3,687；BN128 后未单独复测。
 修复前的 200W union 数字对应**错误输出**（输出 stride bug），不能作为部署
 指标；200W 修复后待复测。质量门细节（indexer 真实数据无损、union 2 ulp、
 两个 bug）见

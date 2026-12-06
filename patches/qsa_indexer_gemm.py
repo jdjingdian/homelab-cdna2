@@ -133,7 +133,7 @@ def qsa_indexer_gemm(
     num_columns: int | None = None,
     score_scale: float | None = None,
     block_m: int = 32,
-    block_n: int = 64,
+    block_n: int = 128,
     num_warps: int = 4,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Drop-in replacement for ``qsa_mqa_paged`` for single-request prefill."""

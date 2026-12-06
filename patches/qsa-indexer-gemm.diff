@@ -1,5 +1,5 @@
 --- qsa.py.bak.indexer	2026-12-06 11:41:06.614000000 +0000
-+++ qsa.py	2026-12-06 17:31:21.013000000 +0000
++++ qsa.py	2026-12-06 19:17:20.267000000 +0000
 @@ -5,6 +5,7 @@
  from __future__ import annotations
  
@@ -18,7 +18,23 @@
  
  @triton.jit
  def _qsa_mqa_paged_kernel(
-@@ -632,6 +636,40 @@
+@@ -607,8 +611,14 @@
+     compress_ratio: int,
+     num_columns: int | None = None,
+     score_scale: float | None = None,
++    k_packed: torch.Tensor | None = None,
+ ) -> tuple[torch.Tensor, torch.Tensor]:
+-    """Compute QSA scores directly from a paged compressed-key cache."""
++    """Compute QSA scores directly from a paged compressed-key cache.
++
++    ``k_packed`` is an optional contiguous ``(columns, head_dim)`` gather of
++    the logical K columns.  When supplied, the tiled scorer reads it instead
++    of gathering through the page table; the result is bit-exact.
++    """
+     _validate_mqa(q)
+     if not q.is_cuda or not HAS_TRITON:
+         raise RuntimeError("paged QSA scoring requires a GPU and Triton")
+@@ -632,6 +642,63 @@
      if score_divisor <= 0:
          raise ValueError("QSA score scale must be positive")
  
@@ -33,6 +49,29 @@
 +        and page_table.shape[0] == 1
 +        and q.shape[2] <= 128
 +    ):
++        if (k_packed is not None
++                and os.environ.get("VLLM_QSA_INDEXER_PACK", "0") == "1"):
++            from .qsa_indexer_pack import qsa_indexer_gemm_packed
++
++            if (os.environ.get("VLLM_QSA_INDEXER_GEMM_DEBUG")
++                    and not _INDEXER_GEMM_LOGGED):
++                _INDEXER_GEMM_LOGGED = True
++                print(
++                    f"[qsa-indexer-pack] rows={q.shape[0]} "
++                    f"cols={num_columns} k_packed={tuple(k_packed.shape)}",
++                    flush=True,
++                )
++            return qsa_indexer_gemm_packed(
++                q,
++                k_packed,
++                token_to_req,
++                query_positions,
++                sequence_lengths,
++                compress_ratio,
++                num_columns=num_columns,
++                score_scale=score_scale,
++            )
++
 +        from .qsa_indexer_gemm import qsa_indexer_gemm
 +
 +        if (os.environ.get("VLLM_QSA_INDEXER_GEMM_DEBUG")
@@ -59,7 +98,7 @@
      capacity = page_table.shape[1] * k_cache.shape[1]
      columns = capacity if num_columns is None else num_columns
      if columns < 0:
-@@ -765,6 +803,29 @@
+@@ -765,6 +832,29 @@
          # needs at least block_topk columns and vectorized rows aligned to 128.
          columns = max(int(num_columns), block_topk)
          columns = min((columns + 127) // 128 * 128, capacity)
@@ -89,3 +128,34 @@
      rows_per_chunk = max(1, _LOGITS_WORKSPACE_BYTES // max(columns * 4, 1))
      chunk_rows = min(rows, rows_per_chunk)
      blocks_buffer = torch.empty(
+@@ -773,6 +863,22 @@
+     topk_workspace = torch.empty(
+         (_TOPK_WORKSPACE_BYTES,), dtype=torch.uint8, device=q.device
+     )
++    # Gather the logical K columns once for the whole call; the row-chunk loop
++    # below reuses the packed buffer for every slice.  Gate matches the tiled
++    # scorer (single request, bf16, rows>=32).
++    k_packed = None
++    if (
++        os.environ.get("VLLM_QSA_INDEXER_PACK", "0") == "1"
++        and os.environ.get("VLLM_QSA_INDEXER_GEMM", "1") != "0"
++        and rows >= 32
++        and q.dtype == torch.bfloat16
++        and k_cache.dtype == torch.bfloat16
++        and page_table.shape[0] == 1
++        and q.shape[2] <= 128
++    ):
++        from .qsa_indexer_pack import qsa_indexer_pack
++
++        k_packed = qsa_indexer_pack(k_cache, page_table, columns)
+     for row_start in range(0, rows, rows_per_chunk):
+         row_end = min(row_start + rows_per_chunk, rows)
+         row_slice = slice(row_start, row_end)
+@@ -785,6 +891,7 @@
+             sequence_lengths,
+             compress_ratio,
+             num_columns=columns,
++            k_packed=k_packed,
+         )
+         blocks = blocks_buffer[: row_end - row_start]
+         use_cooperative_topk = (
