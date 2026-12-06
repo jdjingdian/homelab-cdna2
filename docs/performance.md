@@ -51,6 +51,52 @@ Triton kernel JIT compilation during inference: fused_moe_kernel
 3.2× 的 prefill 损失。JIT 只影响首次形状；稳态差异是 max-len 的 kernel 路径。
 详见 [results/2026-12-06-qwen4-w8a8-optimization.md](../results/2026-12-06-qwen4-w8a8-optimization.md)。
 
+## QSA indexer 的 max_model_len 修复（2026-12-06 11:40）
+
+根因不在 QSA 的稀疏 attention（它的 tile 已按 token 数选择），而在 indexer 的
+打分宽度：`qsa_select_paged_tokens` 用页表容量
+`page_table.shape[1] * k_cache.shape[1]`（≈`max_model_len / compress_ratio`）
+作为 MQA kernel 的 grid 宽度和 logits 宽度，而每行实际只需要
+`min((pos+1)//cr, seq_len//cr)` 列。1M 档下 32K prompt 也被按 262,144 列打分。
+
+修复：`qsa_mqa_paged` 本来就有 `num_columns` 参数；AMD indexer 现在传
+`num_columns = cdiv(metadata.max_seq_len, compress_ratio)`，并向上取 128 对齐、
+下限为 `block_topk`。`max_seq_len` 随 chunked prefill 逐 chunk 增长，所以长
+prompt 的 indexer 成本随进度增长，而不是恒定满容量。
+
+同一 1M profile（`max-model-len 1048576` / chunk 8192 / 0.95，KV 1,139,620）：
+
+| 场景 | 修复前 | 修复后 |
+|---|---:|---:|
+| 32K prefill | ~1,300 | **4,545 冷 / 5,837 热** |
+| 32K decode | — | 80.8 |
+| 256K prefill | 1,218 | **3,733–3,776** |
+| 256K decode | 77.8 | 75–86 |
+| 1M prefill | ~1,200（外推） | **1,734**（TTFT 598.9s） |
+| 1M decode | — | 84.9 |
+
+单 1M profile 的 256K prefill 已超过原 256K 吞吐档（2,542 / 2,957），双 profile
+不再需要。decode 与上下文长度基本无关，瓶颈在 MoE/GDN/kernel launch。
+详见 [results/2026-12-06-qwen4-qsa-indexer-fix.md](../results/2026-12-06-qwen4-qsa-indexer-fix.md)。
+
+## prefill kernel 配置调优（2026-12-06 13:40）
+
+在 indexer 修复之上继续调 kernel 参数。结论：QSA sparse attention 的当前配置
+已是最优（`M=8,N=64,w=2,s=1`，15 组扫描中最快）；Humming MoE 不支持 ROCm；
+`VLLM_ROCM_USE_AITER=1` 无变化。唯一有效的是 **MoE 的 8192-token 配置**：
+内置 MI210 JSON 只到 4096，8192 chunk 会回退，导致 MoE kernel 用错 tile。
+新增 `8192: M=64,N=64,K=128,GROUP_SIZE_M=1,w=4,s=2` 后，MoE 从 7.85ms
+降到 6.87ms（-12.5%），端到端：
+
+| 场景 | 调优前 | 调优后 |
+|---|---:|---:|
+| 32K prefill | 5,837 | **5,918–5,959** |
+| 256K prefill | 3,733–3,776 | **3,786–3,832** |
+
+生效方式是 `VLLM_TUNED_CONFIG_FOLDER=/home/magicdian/moe-tuned`，不改
+site-packages；不带该环境变量重启会退回旧配置。详见
+[results/2026-12-06-qwen4-prefill-kernel-tuning.md](../results/2026-12-06-qwen4-prefill-kernel-tuning.md)。
+
 ## 配置优化轮（2026-12-06）
 
 | 改动 | prefill | decode | 备注 |
@@ -89,16 +135,17 @@ Maximum concurrency for 262,144 tokens per request: 3.99x
 
 1M 窗口需要约 4 倍 KV。0.92 利用率下是 1,046,543 token，比 1,048,576 少 2,033 个；
 把 `--gpu-memory-utilization` 提到 0.95 后，1M 档实测 KV **1,138,573 tokens**
-（1.09×），完整 1M 容量可用。但 1M max-len 会拖慢 256K prefill（2,542 → 1,218），
-原因见上面的 max_model_len 一节。完整 1M 请求的 prefill/decode 还没有验收，见
-[roadmap.md](roadmap.md)。
+（1.09×），完整 1M 容量可用。修复 indexer 的 max-len 依赖后，1M 档的 256K
+prefill 从 1,218 回到 **3.73–3.78K**（见上面的修复一节），不再需要单独的
+256K profile。完整 1M 请求的验收见
+[results/2026-12-06-qwen4-qsa-indexer-fix.md](../results/2026-12-06-qwen4-qsa-indexer-fix.md)。
 
 ## 与其他路径的对比
 
 | 路径 | 上下文 | prefill | decode | 条件 |
 |---|---:|---:|---:|---|
 | vLLM W8A8（本仓库） | 256K | 2,393 / 2,542 | 73.8 / 83.5 | MI210，200W，单流，16 token 输出，256K-max |
-| vLLM W8A8（本仓库，1M 档） | 256K | 1,218 | 77.8 | MI210，200W，单流，16 token 输出，`max-model-len 1048576` |
+| vLLM W8A8（本仓库，1M 档，indexer 修复后） | 256K | **3.73–3.78K** | 75–86 | MI210，200W，单流，16 token 输出，`max-model-len 1048576` |
 | llama.cpp Q6 + MTP | 256K | 841 | 39.6 | CT210 VF，160W，不同二进制 |
 | llama.cpp Q6 + MTP | 128K | 1,025 | 42.1 | CT210 VF，160W |
 | llama.cpp Q6（无 MTP） | 1M | 1,505 | 21.7 | CT210 VF，160W，text-only |
