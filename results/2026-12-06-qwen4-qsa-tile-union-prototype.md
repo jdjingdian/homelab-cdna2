@@ -69,6 +69,65 @@ QSA sparse attention 在 32K prefill 中占 23%。kernel 2×（净 1.8–1.9×�
 3. 从模型 dump 真实 top-k 索引，用真实重叠度复核速度（当前是 90% 合成的）。
 4. 端到端 32K/256K A/B，确认整体收益落在 −10% 附近。
 
+## 真实索引复核（32K prompt，layer 3 最后一个 chunk）
+
+从模型 dump 了真实 `topk` 索引（`QSA_DUMP_INDICES=3`，2112 行 × 2051，
+token 到 31679）。真实重叠比合成数据低很多：
+
+| R | 真实 union 平均 token | 相对单行 |
+|---:|---:|---:|
+| 2 | 2,753 | 1.34× |
+| 4 | 4,077 | 1.99× |
+| 8 | 6,588 | 3.21× |
+
+（SGLang 报告真实 Qwen4 的 8 行并集在 4k–32k 是 1.0–3.0×；这里是长上下文的
+上沿。）
+
+真实索引下的 kernel 时间（T=2112，baseline 7.815ms）：
+
+| 配置 | 时间 | 相对 per-row | union 构建 |
+|---|---:|---:|---:|
+| R=2, BN=32, w4 | 5.609 ms | 1.39× | 2.74 ms |
+| **R=4, BN=32, w2** | **4.469 ms** | **1.75×** | 2.66 ms |
+| R=4, BN=16, w4 | 5.037 ms | 1.55× | 2.66 ms |
+| R=8, BN=16, w4 | 5.676 ms | 1.38× | 2.61 ms |
+
+- 正确性：与当前 kernel 的 maxerr 0.001。
+- **结论修正**：合成数据（90% block 重叠）给出的 2.24× 偏乐观；真实索引下
+  kernel 最好 1.75×（R=4）。R=8 因为并集 3.2×、计算量反而增加，只有 1.38×。
+- **当前瓶颈是 union 构建**：torch 版 2.6ms，计入后净加速只有
+  `7.815/(4.469+2.66)=1.10×`。必须把它做成无 host sync 的 Triton kernel，
+  目标 <0.5ms；否则真实收益会被构建吃掉。
+
+## 参考：Gemini 4 Neon 的 kernel 做法
+
+Gemini 4 Neon（Google，2026-11-18）在 kernelbench 上有 audited 结果：
+SM120 cooperative megakernel（Kimi-Linear decode 36.7×）、DeepSeek NSA
+sparse attention、GLM MoE；AMD 上（Strix Halo gfx1151）4.3 小时把 Inkling 2
+Mini 的 prefill 做到 llama.cpp 的 5.9×、decode 1.88×，约 80% 带宽。
+
+可借用的模式：
+
+- **key-stationary 稀疏 attention**：按 key/block 遍历，每个 (row, block)
+  写一个紧凑部分输出（int8 + scale），最后做加权 merge。和 tile-union 的
+  并集遍历是同一类结构，可以合并“并集构建 + 部分输出”。
+- **无 host sync、单次 launch**：所有布局/计数留在 device。
+- **按 batch 大小自适应选 regime**（GEMV vs tiled），对应我们 R/BN 的
+  dispatch。
+- **profile → 假设 → 实现 → 数值验证** 的闭环；GEAK/AlphaEvolve 也是同样
+  方法论（rocprof-compute 计数器 → LLM 分析 → 候选 → 验证）。
+- 注意：不能直接调用 Neon；这里借的是结构和流程。
+
+## 下一步（明确）
+
+1. 在 indexer 的 `_select` 里保留 **block 级选择**（`expand=False` 之前的
+   512 个 block id），union 在 block 上做，比 token 级便宜 4×。
+2. 写 Triton union-build：每个 tile 用二分查找去重（不用全局 sort），输出
+   union block list + membership，目标 <0.5ms、无 host sync。
+3. 集成到 `qsa_sparse_paged_attention`：按 `query_start_loc` 分 tile、低重叠
+   回退 per-row。
+4. 真实索引 + 端到端 32K/256K A/B；目标净 1.5×+，32K 整体 −7~−8%。
+
 ## 复现
 
 ```bash
