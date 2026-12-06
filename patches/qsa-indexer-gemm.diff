@@ -1,0 +1,60 @@
+--- qsa.py.bak.indexer	2026-12-06 11:41:06.614000000 +0000
++++ qsa.py	2026-12-06 16:46:31.423000000 +0000
+@@ -5,6 +5,7 @@
+ from __future__ import annotations
+ 
+ import math
++import os
+ 
+ import torch
+ 
+@@ -15,6 +16,8 @@
+ _LOGITS_WORKSPACE_BYTES = 128 * 1024 * 1024
+ _TOPK_WORKSPACE_BYTES = 1024 * 1024
+ 
++_INDEXER_GEMM_LOGGED = False
++
+ 
+ @triton.jit
+ def _qsa_mqa_paged_kernel(
+@@ -632,6 +635,40 @@
+     if score_divisor <= 0:
+         raise ValueError("QSA score scale must be positive")
+ 
++    # Prefill-only fast path: tile query rows and reuse one key tile across
++    # rows and indexer heads (single request, bf16 cache).
++    global _INDEXER_GEMM_LOGGED
++    if (
++        os.environ.get("VLLM_QSA_INDEXER_GEMM", "1") != "0"
++        and q.shape[0] >= 32
++        and q.dtype == torch.bfloat16
++        and k_cache.dtype == torch.bfloat16
++        and page_table.shape[0] == 1
++        and q.shape[2] <= 128
++    ):
++        from .qsa_indexer_gemm import qsa_indexer_gemm
++
++        if (os.environ.get("VLLM_QSA_INDEXER_GEMM_DEBUG")
++                and not _INDEXER_GEMM_LOGGED):
++            _INDEXER_GEMM_LOGGED = True
++            print(
++                f"[qsa-indexer-gemm] rows={q.shape[0]} cols={num_columns} "
++                f"q={q.dtype} k={k_cache.dtype} "
++                f"bt={tuple(page_table.shape)}",
++                flush=True,
++            )
++        return qsa_indexer_gemm(
++            q,
++            k_cache,
++            page_table,
++            token_to_req,
++            query_positions,
++            sequence_lengths,
++            compress_ratio,
++            num_columns=num_columns,
++            score_scale=score_scale,
++        )
++
+     capacity = page_table.shape[1] * k_cache.shape[1]
+     columns = capacity if num_columns is None else num_columns
+     if columns < 0:

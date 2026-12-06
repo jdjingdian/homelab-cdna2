@@ -13,6 +13,8 @@
 | `bench_qsa_tile_union.py` | QSA tile-union 原型；对比 per-row kernel，验证正确性并测加速 |
 | `bench_qsa_tile_union_real.py` | 用 /tmp/qsa_l3.pt 的真实 top-k 索引测 token 级 union |
 | `bench_qsa_tile_union_blocks.py` | block 级无 host-sync union 构建 + 动态循环 kernel；真实索引 |
+| `bench_qsa_indexer_gemm.py` | QSA indexer 分块 GEMM 微基准；对比原 kernel 的正确性、top-k 一致性和加速 |
+| `analyze_torch_trace.py` | 聚合 PyTorch/Kineto chrome trace 的 GPU kernel 时间（按组/按 kernel） |
 | `quantize_qwen4_dense_w8a8.py` | QSA qkv/o + GDN out_proj 的 dense int8 变体（已验证为负结果，保留作记录） |
 
 ## 运行顺序

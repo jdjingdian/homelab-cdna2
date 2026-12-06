@@ -125,6 +125,25 @@ AMD MI350 的 -1~10% 是 gfx950 原生 FP8，不能外推。
 的 block 重叠下降，并集接近单行的 2×，masked dot 的无效计算也接近 2×。
 详见 [results/2026-12-06-qwen4-qsa-tile-union-prototype.md](../results/2026-12-06-qwen4-qsa-tile-union-prototype.md)。
 
+## QSA indexer 分块 GEMM（2026-12-07）
+
+256K 尾段 profile 显示 `_qsa_mqa_paged_kernel`（indexer）占 **49.9%**：原 kernel
+一行 query、32 列一个 program，K 被每行、每个 head 重读。改成 BLOCK_M=32 行
+共享一个 K tile + bf16 `tl.dot`（BLOCK_N=128, w=4），单次调用 16.2×，
+top-512 与原 kernel 完全一致。
+
+| 场景 | 基线 | 仅 union | +indexer GEMM |
+|---|---:|---:|---:|
+| 32K 热 | 5,918–5,959 | 6,400 | **6,906（+15.9~16.7%）** |
+| 256K | 3,786–3,832 | 3,920–3,963 | **5,675–5,693（+48~50%）** |
+| 1M | 1,733.8 | — | **4,024.6（+132%）** |
+
+256K 首次越过 5K 目标，TTFT 65.4s → 45.5s；1M TTFT 598.9s → 255.5s；
+decode 不变（86.9–92.1）。1M 的 late chunk 会把 indexer 行切片压到 ~130 行
+（128MB logits 工作区），所以 fast-path gate 是 `rows >= 32`（低于此走原
+kernel，覆盖 decode）。详见
+[results/2026-12-07-qwen4-qsa-indexer-gemm.md](../results/2026-12-07-qwen4-qsa-indexer-gemm.md)。
+
 ## 短上下文
 
 8K 上下文的 64 token 请求在 1.6 s 内完成，端到端约 40 tok/s。这个数字包含 prefill 和首个 decode 的调度开销，不是纯 decode 吞吐。
