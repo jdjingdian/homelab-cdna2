@@ -175,6 +175,19 @@ top-k 3.6%。8K 在 160W 下需要 +73%，近期不现实；200W 下做到 8K �
 但需要 indexer K 连续化、union split-K、MoE grouped GEMM 等多项同时兑现。
 详见 [results/2026-12-07-qwen4-160w-profile-and-levers.md](../results/2026-12-07-qwen4-160w-profile-and-levers.md)。
 
+## chunk 16384 / 12288（2026-12-07，160W，无收益）
+
+1M profile（0.95）下 **chunk 16384 放不进 KV**：需 20.81 GiB，可用 20.41 GiB，
+估算最大长度 **1,027,488**（<1,048,576）。退到 12288：KV **1,088,342**，1M 可用，
+但同场 A/B 32K 热 **5,566 → 5,513**（−0.9%）、256K 稳态 4,787–4,825 → 4,832（+0.3%），
+**<1% 且主判据为负，已回退 8192**。原因：160W 功耗墙下 chunk 12288 升温更快
+（32K 三次 85°C vs 82–84°C），sustained 吞吐被热节流吃掉。
+
+副产物：MoE 配置查找是**最近邻 key**，chunk 12288 的主批（M≈11088）原本落到
+8192 entry，比 128/256 tile 慢 9.5%；新增 `16384`/`12288` 两条 key（M128/BN256/
+BK128/G1/w8/s2，与 7392 同 tile，M=16384 kernel +5.9%），但端到端未兑现。
+详见 [results/2026-12-07-qwen4-chunk16384.md](../results/2026-12-07-qwen4-chunk16384.md)。
+
 ## 短上下文
 
 8K 上下文的 64 token 请求在 1.6 s 内完成，端到端约 40 tok/s。这个数字包含 prefill 和首个 decode 的调度开销，不是纯 decode 吞吐。
