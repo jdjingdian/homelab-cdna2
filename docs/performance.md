@@ -144,16 +144,27 @@ decode 不变（86.9–92.1）。1M 的 late chunk 会把 indexer 行切片压�
 kernel，覆盖 decode）。详见
 [results/2026-12-07-qwen4-qsa-indexer-gemm.md](../results/2026-12-07-qwen4-qsa-indexer-gemm.md)。
 
+> 注：该节的 union / union+indexer 200W 数字对应 2026-12-07 质量修复前的
+> union（输出 stride bug）；修复后的数字见下面的 160W 一节。indexer 本身
+> 在真实 256K 数据和端到端 greedy 上均验证无损。
+
 ### 160W 夜间档（2026-12-07）
 
-为了降噪把 power cap 降到 160W（`sudo rocm-smi --setpoweroverdrive 160`），
-代价约 −17~19%：
+为了降噪把 power cap 降到 160W（`sudo rocm-smi --setpoweroverdrive 160`）。
+下表是**质量修复后**的数字（indexer + union；union 已修输出 stride 和前
+2048 token 两个 bug）：
 
-| 场景 | 200W | 160W |
+| 场景 | 200W（修复前，仅参考） | 160W（修复后） |
 |---|---:|---:|
-| 32K 热 | 6,906 | **5,707** |
-| 256K | 5,693 | **4,611** |
-| 256K TTFT | 45.5s | 56.2s |
+| 32K 热 | 6,906 | **5,400** |
+| 256K | 5,693 | **4,253**（背靠背 3.9–4.3K，受 HBM 温度影响） |
+| indexer only 32K | — | 5,191 |
+| indexer only 256K | — | 3,687 |
+
+修复前的 200W union 数字对应**错误输出**（输出 stride bug），不能作为部署
+指标；200W 修复后待复测。质量门细节（indexer 真实数据无损、union 2 ulp、
+两个 bug）见
+[results/2026-12-07-qwen4-quality-gate.md](../results/2026-12-07-qwen4-quality-gate.md)。
 
 160W 下 indexer 修复后的剩余瓶颈：dense BF16 GEMM 25.3%、union 18.3%、
 MoE 17.0%、indexer GEMM 15.8%、GDN 6.7%、hyperconnection 4.3%、

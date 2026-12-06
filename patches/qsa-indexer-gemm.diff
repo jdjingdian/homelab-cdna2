@@ -1,5 +1,5 @@
 --- qsa.py.bak.indexer	2026-12-06 11:41:06.614000000 +0000
-+++ qsa.py	2026-12-06 16:46:31.423000000 +0000
++++ qsa.py	2026-12-06 17:31:21.013000000 +0000
 @@ -5,6 +5,7 @@
  from __future__ import annotations
  
@@ -8,16 +8,17 @@
  
  import torch
  
-@@ -15,6 +16,8 @@
+@@ -15,6 +16,9 @@
  _LOGITS_WORKSPACE_BYTES = 128 * 1024 * 1024
  _TOPK_WORKSPACE_BYTES = 1024 * 1024
  
 +_INDEXER_GEMM_LOGGED = False
++_QSA_INDEXER_DUMPED = False
 +
  
  @triton.jit
  def _qsa_mqa_paged_kernel(
-@@ -632,6 +635,40 @@
+@@ -632,6 +636,40 @@
      if score_divisor <= 0:
          raise ValueError("QSA score scale must be positive")
  
@@ -58,3 +59,33 @@
      capacity = page_table.shape[1] * k_cache.shape[1]
      columns = capacity if num_columns is None else num_columns
      if columns < 0:
+@@ -765,6 +803,29 @@
+         # needs at least block_topk columns and vectorized rows aligned to 128.
+         columns = max(int(num_columns), block_topk)
+         columns = min((columns + 127) // 128 * 128, capacity)
++    global _QSA_INDEXER_DUMPED
++    if (
++        os.environ.get("QSA_INDEXER_DUMP")
++        and not _QSA_INDEXER_DUMPED
++        and rows >= 32
++        and columns >= int(os.environ.get("QSA_INDEXER_DUMP_MIN", "60000"))
++        and not torch.cuda.is_current_stream_capturing()
++    ):
++        _QSA_INDEXER_DUMPED = True
++        torch.save(
++            {
++                "q": q.detach().cpu(),
++                "k_cache": k_cache.detach().cpu(),
++                "page_table": page_table.detach().cpu(),
++                "token_to_req": token_to_req.detach().cpu(),
++                "query_positions": query_positions.detach().cpu(),
++                "sequence_lengths": sequence_lengths.detach().cpu(),
++                "compress_ratio": int(compress_ratio),
++                "columns": int(columns),
++            },
++            os.environ.get("QSA_INDEXER_DUMP_PATH", "/tmp/qsa_indexer_dump.pt"),
++        )
++        print(f"[qsa-indexer-dump] rows={rows} cols={columns}", flush=True)
+     rows_per_chunk = max(1, _LOGITS_WORKSPACE_BYTES // max(columns * 4, 1))
+     chunk_rows = min(rows, rows_per_chunk)
+     blocks_buffer = torch.empty(

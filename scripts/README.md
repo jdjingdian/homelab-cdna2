@@ -15,6 +15,10 @@
 | `bench_qsa_tile_union_blocks.py` | block 级无 host-sync union 构建 + 动态循环 kernel；真实索引 |
 | `bench_qsa_indexer_gemm.py` | QSA indexer 分块 GEMM 微基准；对比原 kernel 的正确性、top-k 一致性和加速 |
 | `analyze_torch_trace.py` | 聚合 PyTorch/Kineto chrome trace 的 GPU kernel 时间（按组/按 kernel） |
+| `quality_ab.py` | 固定 prompt + greedy 的端到端输出采集（质量 A/B） |
+| `quality_logprob.py` | 取首 token 的 top-2 logprobs，判断是否 near-tie |
+| `compare_indexer_dump.py` | 用真实 indexer dump 对比原 kernel 与分块 GEMM 的 logits/top-k |
+| `compare_quality.py` | 对比优化/基线两套 greedy 输出 |
 | `quantize_qwen4_dense_w8a8.py` | QSA qkv/o + GDN out_proj 的 dense int8 变体（已验证为负结果，保留作记录） |
 
 ## 运行顺序

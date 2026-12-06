@@ -33,6 +33,8 @@ def _union_attn_kernel(
     o_ptr,
     sq_row,
     sq_head,
+    so_row,
+    so_head,
     sk_blk,
     sk_tok,
     sk_head,
@@ -168,7 +170,7 @@ def _union_attn_kernel(
 
     outv = acc / tl.maximum(mnorm[:, None], 1.0e-20)
     tl.store(
-        o_ptr + rows[:, None] * sq_row + h_idx[:, None] * sq_head + d_off[None, :],
+        o_ptr + rows[:, None] * so_row + h_idx[:, None] * so_head + d_off[None, :],
         outv,
         mask=row_ok[:, None],
     )
@@ -281,6 +283,8 @@ def qsa_sparse_paged_attention_union(
         out,
         q.stride(0),
         q.stride(1),
+        out.stride(0),
+        out.stride(1),
         k_cache.stride(0),
         k_cache.stride(1),
         k_cache.stride(2),
