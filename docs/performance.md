@@ -8,7 +8,7 @@
 |---|---|
 | GPU | MI210，`gfx90a`，64GB HBM，200W |
 | 主机 | Ubuntu 24.04，24 vCPU，62GB 可用 RAM |
-| 运行时 | vLLM 0.33.0rc1.dev229+rocm72，torch 2.13.0+git733fca1 |
+| 运行时 | vLLM 0.33.0rc1.dev229+rocm72，torch 2.13.0+git733fca1；系统 ROCm 7.2.4（`rocprofiler-sdk` / `rocprof-compute` / `hsa-amd-aqlprofile` 已安装） |
 | 模型 | `local-Qwen4-35B-A3B-W8A8-INT8`（int8 experts，FP8 PLE，BF16 其余） |
 | 服务参数 | `--max-model-len 262144 --max-num-seqs 1 --gpu-memory-utilization 0.92`，cudagraph，`--language-model-only` |
 | 客户端 | 同一台 VM，本地 HTTP，stream=true |
@@ -33,6 +33,34 @@ Triton kernel JIT compilation during inference: fused_moe_kernel
 ```
 
 前缀缓存命中时 TTFT 0.81 s，说明 vLLM 的 prefix caching 对重复的长文档有效。这个 0.81 s 不是 prefill 性能。
+
+## max_model_len 的影响（2026-12-06 优化轮）
+
+同一 259K token prompt、16 输出 token，单流、无 MTP：
+
+| `--max-model-len` | `--max-num-batched-tokens` | `--gpu-memory-utilization` | KV 池 | TTFT | prefill | decode |
+|---:|---:|---:|---:|---:|---:|---:|
+| 262,144 | 8192 | 0.92 | 1,046,543 | 101.9s | **2,542** | 83.5 |
+| 262,144 | 32768 | 0.92 | 705,147 | 87.6s | **2,957** | 79.0 |
+| 1,048,576 | 8192 | 0.95 | 1,138,573 | 212.8s | **1,218** | 77.8 |
+
+32K prompt 对照：离线 32K-max 引擎约 **4,128 tok/s**，线上 1M-max 服务稳定约
+**1,300 tok/s**（冷/热/第三次都约 25s；JIT 只在首个形状）。
+
+结论：`max_model_len=1M` 让 QSA 在短/中上下文走慢路径，256K 约 2.1×、32K 约
+3.2× 的 prefill 损失。JIT 只影响首次形状；稳态差异是 max-len 的 kernel 路径。
+详见 [results/2026-12-06-qwen4-w8a8-optimization.md](../results/2026-12-06-qwen4-w8a8-optimization.md)。
+
+## 配置优化轮（2026-12-06）
+
+| 改动 | prefill | decode | 备注 |
+|---|---:|---:|---|
+| MI210 MoE 配置（MI325 `E=256,N=512`） | 2,632 | 79.8（64 token） | 启动不再提示 default |
+| `--max-num-batched-tokens 32768` | 2,957 | 79.0（64 token） | KV 1,046,543 → 705,147 |
+| fp8 KV + chunk 32768 + 1M | 1,032 | 76.4 | KV 1,581,088；容量档，prefill 慢 2.9× |
+
+fp8 KV 在 gfx90a 无 FP8 ALU，长 prefill 是软件模拟；只作为容量档。
+AMD MI350 的 -1~10% 是 gfx950 原生 FP8，不能外推。
 
 ## 短上下文
 
@@ -59,13 +87,18 @@ Maximum concurrency for 262,144 tokens per request: 3.99x
 | HBM 合计 | 约 59GiB / 64GiB |
 | host PLE | 20.5GB pinned |
 
-1M 窗口需要约 4 倍 KV。当前池在 0.92 利用率下是 1,046,543 token，比 1,048,576 少 2,033 个。把 `--gpu-memory-utilization` 提到约 0.95，或用 `--kv-cache-memory=27737933824`（25.83GiB），可以覆盖完整 1M；后者比当前 21.4GiB 多约 4.4GiB，足够补上缺口。这个配置还没有验收，见 [roadmap.md](roadmap.md)。
+1M 窗口需要约 4 倍 KV。0.92 利用率下是 1,046,543 token，比 1,048,576 少 2,033 个；
+把 `--gpu-memory-utilization` 提到 0.95 后，1M 档实测 KV **1,138,573 tokens**
+（1.09×），完整 1M 容量可用。但 1M max-len 会拖慢 256K prefill（2,542 → 1,218），
+原因见上面的 max_model_len 一节。完整 1M 请求的 prefill/decode 还没有验收，见
+[roadmap.md](roadmap.md)。
 
 ## 与其他路径的对比
 
 | 路径 | 上下文 | prefill | decode | 条件 |
 |---|---:|---:|---:|---|
-| vLLM W8A8（本仓库） | 256K | 2,393 / 2,542 | 73.8 / 83.5 | MI210，200W，单流，16 token 输出 |
+| vLLM W8A8（本仓库） | 256K | 2,393 / 2,542 | 73.8 / 83.5 | MI210，200W，单流，16 token 输出，256K-max |
+| vLLM W8A8（本仓库，1M 档） | 256K | 1,218 | 77.8 | MI210，200W，单流，16 token 输出，`max-model-len 1048576` |
 | llama.cpp Q6 + MTP | 256K | 841 | 39.6 | CT210 VF，160W，不同二进制 |
 | llama.cpp Q6 + MTP | 128K | 1,025 | 42.1 | CT210 VF，160W |
 | llama.cpp Q6（无 MTP） | 1M | 1,505 | 21.7 | CT210 VF，160W，text-only |

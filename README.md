@@ -10,16 +10,18 @@
 
 在单张 AMD Instinct MI210（CDNA2 / `gfx90a`，64GB HBM）上运行 Qwen4-35B-A3B 的可复现记录。主路径是 vLLM 0.33（ROCm 7.2.4）+ W8A8 int8 experts + FP8 PLE pinned-host；llama.cpp GGUF 作为回退。仓库包含环境安装、模型转换、启动配置、基准脚本和实测数据。
 
-项目当前验证到 256K 单流推理。完整 1M 请求、MTP/DFlash 投机解码和多并发仍在推进，状态见 [docs/roadmap.md](docs/roadmap.md)。
+项目当前验证到 256K 单流推理和 1M KV 容量。目标是在单流、无 MTP 下把 256K prefill 推到 5,000 tok/s、decode 推到 150 tok/s；当前瓶颈是 `max_model_len=1M` 让 QSA 在 256K/32K 走慢路径（256K prefill 2,542 → 1,218），见 [docs/roadmap.md](docs/roadmap.md)。
 
 ## 当前状态
 
 | 项目 | 状态 | 说明 |
 |---|---|---|
-| 256K prefill/decode（单流） | 已验证 | prefill 2,542 tok/s，decode 83.5 tok/s（热请求） |
-| 1M KV 池容量 | 已测量 | `GPU KV cache size: 1,046,543 tokens` |
-| 完整 1M 请求 | 未验收 | 需 `--max-model-len 1048576` 并提高显存利用率 |
-| MTP 3 draft | 运行时支持，未启用 | vLLM 0.33 有 `Qwen4ExpMTP` |
+| 256K prefill/decode（256K-max） | 已验证 | 2,542（chunk 8192）/ 2,957（chunk 32768）tok/s；decode 83.5 tok/s |
+| 256K（1M 档） | 已测量 | prefill 1,218 tok/s，decode 77.8；max-len 拖慢 |
+| 1M KV 池 | 已验证容量 | 1M 档 `GPU KV cache size: 1,138,573 tokens`（1.09×） |
+| 完整 1M 请求 | 未验收 | KV 支持；1M prefill 未跑 |
+| 目标（单流、无 MTP） | 进行中 | 256K prefill ≥5,000 / decode ≥150 tok/s |
+| MTP 3 draft | 暂缓 | 0.33 支持 `Qwen4ExpMTP`；一次启动失败；先做确定性优化 |
 | DFlash2 | 未接入 | vLLM 0.33 的 Qwen4 模型没有 target-tap 实现 |
 | 多并发 256K | 未测 | 当前 KV 池支持 3.99× 256K |
 | llama.cpp Q6 回退 | 已验证（旧环境） | 见 [ADR 0001](docs/decisions/0001-vllm-vs-llamacpp.md) |
@@ -33,6 +35,7 @@
 | 冷启动（含 Triton JIT） | 108.3 s | 2,393 tok/s | 73.8 tok/s |
 | 热请求（不同 prompt） | 101.9 s | 2,542 tok/s | 83.5 tok/s |
 | 相同 prompt，前缀缓存命中 | 0.81 s | — | 87.7 tok/s |
+| 1M max-len 档（不同 prompt） | 212.8 s | 1,218 tok/s | 77.8 tok/s |
 
 decode 只统计 16 个输出 token，数字用于比较路径，不作为稳定吞吐承诺。完整方法、显存和注意事项见 [docs/performance.md](docs/performance.md)。
 
@@ -42,12 +45,12 @@ decode 只统计 16 个输出 token，数字用于比较路径，不作为稳定
 |---|---|
 | GPU | AMD Instinct MI210，`gfx90a`，64GB HBM2e，200W |
 | 宿主 | Ubuntu 24.04，kernel 6.8，24 vCPU，64GB RAM，PCIe 直通 |
-| ROCm | 系统 7.2.4；从参考容器补 ROCm 10 core libs 以提供 `librocprofiler-sdk.so.1` |
+| ROCm | 系统 7.2.4；已安装 `rocprofiler-sdk` / `rocprof-compute` / `hsa-amd-aqlprofile`；不再需要 ROCm 10 shim |
 | vLLM | `0.33.0rc1.dev229+g3966924d5.rocm72` |
 | torch | `2.13.0+git733fca1` |
 | transformers | 5.20.2 |
 | 模型 | Qwen4-35B-A3B，W8A8 int8 experts + FP8 PLE |
-| 上下文 | 262,144 已验证；KV 池 1,046,543 tokens |
+| 上下文 | 256K-max 已验证；1M 档 KV 1,138,573 tokens |
 
 ## 架构
 
@@ -59,7 +62,7 @@ flowchart TB
       P["PLE / n-gram table<br/>20.5GB pinned host"]
       K["KV cache<br/>1,046,543 tokens"]
     end
-    R["ROCm 7.2.4 userspace<br/>+ rocprofiler-sdk shim"]
+    R["system ROCm 7.2.4<br/>+ profiler toolchain"]
   end
   GPU["MI210 · 64GB HBM · gfx90a · 200W"]
   VLLM --> R --> GPU

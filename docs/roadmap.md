@@ -6,13 +6,40 @@
 
 | 优先级 | 项目 | 状态 | 验收标准 |
 |---|---|---|---|
-| P0 | 完整 1M 请求 | 未开始 | 一个约 1M token 的 prompt 完成 prefill + 短 decode，不 OOM，记录 TTFT/decode |
-| P1 | MTP 3 draft | 未开始 | 4K/32K/256K 的 accept/AL 和 decode 对比无 MTP |
+| P0 | QSA 的 max_model_len 依赖 | 进行中 | 256K max-len 下 256K prefill 从 1,218 回到 ≥2,500；32K 从 1,300 回到 ≥4,000 |
+| P0 | 双 profile 服务 | 进行中 | 256K 吞吐档（262144 + chunk 32768）与 1M 档（1048576 + 0.95）可切换 |
+| P1 | 完整 1M 请求 | 未开始 | 一个约 1M token 的 prompt 完成 prefill + 短 decode，不 OOM，记录 TTFT/decode |
 | P1 | 256K 多并发 | 未开始 | C=2/4 的 aggregate 吞吐、TTFT、HBM；mamba state 不溢出 |
-| P2 | prefill 调优 | 未开始 | `--max-num-batched-tokens` 和 JIT 预热对 256K prefill 的影响 |
+| P1 | QSA prefill 内核 | 进行中 | 256K prefill ≥5,000 tok/s（单流、无 MTP） |
+| P1 | decode 内核优化 | 进行中 | 256K decode ≥150 tok/s（单流、无 MTP） |
+| P2 | MTP 3 draft | 暂缓 | 用户要求先完成确定性算子优化；一次启动失败 |
 | P2 | W8A8 质量评测 | 未开始 | FP8/W8A8 在同一组 prompt 上的输出对比；GSM8K 小子集准确率；记录差异 |
 | P2 | AITER gfx90a dense int8 | 未开始 | attention/GDN 的 dense 投影走 int8，A/B 有收益 |
-| P3 | DFlash2 | 评估中 | 明确是否值得为 Qwen4 加 target-tap 和 SGLang 集成 |
+| P3 | DFlash2 | 评估中 | 明确是否值得为 Qwen4 加 target-tap 和 SGLang 集成；PPU 数据 DFlash2 361 vs MTP 212 |
+
+## QSA 的 max_model_len 依赖（P0）
+
+2026-12-06 实测：
+
+- 256K prefill：256K-max 档 2,542 / 1M-max 档 **1,218**；
+- 32K prefill：离线 32K-max 引擎 ~4,128 / 上线 1M-max **~1,300**（稳态，非 JIT）；
+- JIT 只影响首个形状；稳态差异来自 QSA kernel 按 `max_model_len` 而不是实际
+  请求长度选择 tile/grid/indexer 预算。
+
+下一步：
+
+1. 读 `vllm/models/qwen4_exp/amd/qsa.py`、`qsa_indexer.py`、`common/qsa.py`；
+2. 用 application-mode `rocprofv3` 对比同一 32K prompt 在两种 max-len 下的 QSA kernel；
+3. 把预算改为按请求长度（或为短上下文单独选 kernel/tile）；
+4. A/B：32K 回到 4K 级、256K 回到 2.5K+，且 1M 不退化。
+
+## 双 profile
+
+- 256K 吞吐档：`--max-model-len 262144 --max-num-batched-tokens 32768
+  --gpu-memory-utilization 0.92`（prefill 2,957，KV 705,147）。
+- 1M 档：`--max-model-len 1048576 --max-num-batched-tokens 8192
+  --gpu-memory-utilization 0.95`（KV 1,138,573）。
+- 在 QSA max-len 修复前，这是 256K 性能的立即答案；修复后可以合并。
 
 ## W8A8 质量评测
 
@@ -25,14 +52,9 @@
 
 ## 1M
 
-当前 KV 池在 0.92 利用率下是 1,046,543 token，比完整 1,048,576 少 2,033 个。需要：
-
-```bash
---max-model-len 1048576
---gpu-memory-utilization 0.95
-# 或
---kv-cache-memory 27737933824
-```
+2026-12-06 已启动 1M 档：`--max-model-len 1048576 --gpu-memory-utilization 0.95`，
+KV **1,138,573 tokens**（1.09×），完整 1M 容量可用。但 1M max-len 让 256K prefill
+从 2,542 掉到 1,218、32K 从 4.1K 掉到 1.3K（见 QSA max_model_len 一节）。
 
 测试计划：
 
@@ -45,6 +67,10 @@
 按 256K 的 2,542 tok/s 估算，1M prefill 约 7 分钟。实际会受 Triton JIT、chunked prefill 和 attention 复杂度影响。
 
 ## MTP 3
+
+**2026-12-06 状态：暂缓。** 用户要求先完成确定性算子优化；一次 MTP 3 启动
+（`index_share_for_mtp_iteration` + `draft_lm_head_quantization=fp8`）在 engine init 失败。
+未来若启用，优先 DFlash2（PPU 数据 361 vs 212），MTP 作为 fallback。
 
 vLLM 0.33 已注册 `Qwen4ExpMTP`，speculative 配置支持 `qwen4_exp_mtp`。W8A8 产物里的 MTP experts 已经转成 int8。
 
@@ -92,6 +118,10 @@ MTP 只影响 decode，不改变 prefill。Qwen4 是稀疏 MoE，MTP 每一步�
 4. 把单流和多流结果分开记录。
 
 ## prefill 调优
+
+2026-12-06 结果：chunk 32768 把 256K prefill 从 2,542 提到 2,957（+12.3%），
+但 KV 池从 1,046,543 降到 705,147；JIT 只是首形状噪声，稳态 1M 档的 1.3K/1.2K
+是 QSA max-len 路径，不是预热能解决的。
 
 256K prefill 的冷启动有两条 Triton JIT。可以：
 

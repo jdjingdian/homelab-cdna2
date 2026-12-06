@@ -10,6 +10,7 @@ PORT="${PORT:-8000}"
 SERVED_NAME="${SERVED_NAME:-Qwen4-35B-A3B}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-262144}"
 MAX_NUM_SEQS="${MAX_NUM_SEQS:-1}"
+MAX_NUM_BATCHED_TOKENS="${MAX_NUM_BATCHED_TOKENS:-8192}"
 GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.92}"
 
 export ROCM_PATH="${ROCM_PATH:-/opt/rocm}"
@@ -20,7 +21,7 @@ export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
 export TRANSFORMERS_OFFLINE="${TRANSFORMERS_OFFLINE:-1}"
 
 if [[ -z "${LD_LIBRARY_PATH:-}" ]]; then
-  export LD_LIBRARY_PATH="${HOME}/rocm10-core:${HOME}/vllm033/lib:/opt/rocm/lib:/opt/rocm/lib64"
+  export LD_LIBRARY_PATH="${HOME}/vllm033/lib:/opt/rocm/lib:/opt/rocm/lib64"
 fi
 
 exec "${VLLM_BIN}" serve "${MODEL_DIR}" \
@@ -31,5 +32,6 @@ exec "${VLLM_BIN}" serve "${MODEL_DIR}" \
   --language-model-only \
   --max-model-len "${MAX_MODEL_LEN}" \
   --max-num-seqs "${MAX_NUM_SEQS}" \
+  --max-num-batched-tokens "${MAX_NUM_BATCHED_TOKENS}" \
   --gpu-memory-utilization "${GPU_MEM_UTIL}" \
   --chat-template "${CHAT_TEMPLATE}"

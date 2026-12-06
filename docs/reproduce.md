@@ -86,7 +86,7 @@ vLLM 的 Qwen4 路径不经过 `tilelang`，缺少这个包不影响本次推理
 
 期望输出 `0.33.0rc1.dev229+g3966924d5`。
 
-## 3. 补 `librocprofiler-sdk.so.1`
+## 3. `librocprofiler-sdk.so.1` 与 profiler 工具链
 
 参考环境的 ROCm 7.2.4 用户态缺少 `librocprofiler-sdk.so.1`。直接 `import torch` 会报：
 
@@ -96,20 +96,28 @@ ImportError: librocprofiler-sdk.so.1: cannot open shared object file
 
 如果只建一个空 stub，会出现 `undefined symbol: rocprofiler_start_context`；HIP 运行时还会因为 `rocprofiler_set_api_table` 缺失而退出。干净的做法是安装与 ROCm 7.2.4 匹配的 `rocprofiler-sdk`（或完整的 ROCm 用户态包）。
 
-参考环境用的绕过方案是从 davetha 的 vLLM 容器复制 TheRock ROCm 10 的 core libs：
+参考环境现在用匹配的 ROCm 7.2.4 profiler 包，不再复制跨版本库：
 
 ```bash
-# 参考容器由 davetha/mi210-llm-stack 构建
+# /etc/apt/sources.list.d/rocm.list:
+# deb [arch=amd64 signed-by=...] https://repo.radeon.com/rocm/apt/7.2.4 noble main
+sudo apt install rocprofiler-sdk rocprof-compute hsa-amd-aqlprofile
+export LD_LIBRARY_PATH=/opt/rocm/lib:/opt/rocm/lib64
+~/vllm033/bin/python -c "import torch; print(torch.__version__, torch.version.hip)"
+```
+
+如果目标机器无法安装匹配的包，可以从 davetha 的 vLLM 容器复制 TheRock ROCm 10
+core libs 作为回退（参考环境早期做法；跨版本组合，不是 AMD 验证组合）：
+
+```bash
 sudo docker cp vllm-pf:/opt/python/lib/python3.14/site-packages/_rocm_sdk_core/lib \
   ~/rocm10-core
 cd ~/rocm10-core
 ln -sf librocprofiler-sdk.so.1 librocprofiler-sdk.so
-
-export LD_LIBRARY_PATH=$HOME/rocm10-core:$HOME/vllm033/lib:/opt/rocm/lib:/opt/rocm/lib64
-~/vllm033/bin/python -c "import torch; print(torch.__version__, torch.version.hip)"
+export LD_LIBRARY_PATH=$HOME/rocm10-core:/opt/rocm/lib:/opt/rocm/lib64
 ```
 
-这一步依赖参考环境里的 davetha 容器，仓库没有分发这个镜像。公开复现时优先安装 ROCm 7.2.4 的 `rocprofiler-sdk`；找不到匹配包时，再从你本地已有的 davetha 镜像复制。没有这个库，torch 无法 import，后续步骤都跑不了。
+系统包和参考容器二选一；系统包优先。
 
 这套组合（ROCm 7.2.4 系统 + ROCm 10 core libs + torch 2.13 for ROCm 7.2）在 MI210 上完成了 matmul 和整模型推理。它不是 AMD 验证组合；如果目标机器能安装匹配的 `rocprofiler-sdk`，优先用系统包，不要复制跨版本库。
 
@@ -172,7 +180,7 @@ export PORT=8000
 export MAX_MODEL_LEN=262144
 export MAX_NUM_SEQS=1
 export GPU_MEM_UTIL=0.92
-export LD_LIBRARY_PATH=$HOME/rocm10-core:$HOME/vllm033/lib:/opt/rocm/lib:/opt/rocm/lib64
+export LD_LIBRARY_PATH=/opt/rocm/lib:/opt/rocm/lib64   # 回退时才加 $HOME/rocm10-core
 configs/vllm-qwen4-256k.sh
 ```
 
@@ -183,6 +191,7 @@ configs/vllm-qwen4-256k.sh
 | `--language-model-only` | 开启 | 跳过 vision encoder，纯文本 |
 | `--max-model-len` | 262144 | 256K 上下文 |
 | `--max-num-seqs` | 1 | 限制每个序列的 GDN/mamba state 显存 |
+| `--max-num-batched-tokens` | 8192（256K 快档 32768） | chunked prefill 的 chunk 大小；32768 提升 prefill 但压缩 KV 池 |
 | `--gpu-memory-utilization` | 0.92 | 参考环境的 KV 池为 21.4GiB |
 | `--chat-template` | `tokenizer-compat/chat_template.jinja` | 参考 tokenizer 没有默认 chat template |
 | cudagraph | 默认开启 | `--enforce-eager` 会降到约 8.6 tok/s |

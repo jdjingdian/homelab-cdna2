@@ -7,8 +7,17 @@
 ```bash
 export VLLM_BIN=$HOME/vllm033/bin/vllm
 export MODEL_DIR=$HOME/qwen4-w8a8-exp
-export LD_LIBRARY_PATH=$HOME/rocm10-core:$HOME/vllm033/lib:/opt/rocm/lib:/opt/rocm/lib64
+# 系统 ROCm 7.2.4 已安装匹配的 rocprofiler-sdk；需要旧回退时把 $HOME/rocm10-core 放最前
+export LD_LIBRARY_PATH=/opt/rocm/lib:/opt/rocm/lib64
 configs/vllm-qwen4-256k.sh
+
+# 1M 档（按需覆盖）
+MAX_MODEL_LEN=1048576 MAX_NUM_BATCHED_TOKENS=8192 GPU_MEM_UTIL=0.95 \
+  configs/vllm-qwen4-256k.sh
+
+# 256K 吞吐档（KV 约 705K，失去 1M）
+MAX_MODEL_LEN=262144 MAX_NUM_BATCHED_TOKENS=32768 GPU_MEM_UTIL=0.92 \
+  configs/vllm-qwen4-256k.sh
 ```
 
 systemd：
@@ -34,7 +43,7 @@ curl -s http://127.0.0.1:8000/metrics | head
 
 ```text
 Resolved Engram configuration: EngramConfig(cpu_offload=True, ...)
-GPU KV cache size: 1,046,543 tokens
+GPU KV cache size: 1,046,543 tokens   # 1M 档为 1,138,573
 Using TRITON Int8 MoE backend
 Application startup complete
 ```
@@ -54,6 +63,21 @@ dmesg | grep -E 'amdgpu.*(reset|AER|kiq|HDP)' | tail
 不允许：
 
 - `amdgpu ... reset`、`AER`、`failed to flush HDP via KIQ`、`timeout waiting for kiq fence`、`GPU reset end with ret`。出现后停止服务，保存 `dmesg`、`amd-smi`、`rocm-smi` 输出，按硬件复位流程处理；不要反复重启服务。
+
+## Profiler
+
+系统 ROCm 7.2.4 已安装 `rocprofiler-sdk` / `rocprof-compute` / `hsa-amd-aqlprofile`，
+`/opt/rocm/bin/rocprofv3` 为 7.2.4。`rocprofv3 --attach` 在该版本上会 abort；
+用 application mode（覆盖 EngineCore 子进程）：
+
+```bash
+export LD_LIBRARY_PATH=/opt/rocm/lib:/opt/rocm/lib64
+/opt/rocm/bin/rocprofv3 --kernel-trace -o /tmp/qwen4-app -f csv json -- \
+  $HOME/vllm033/bin/python $HOME/profile_qwen4.py
+```
+
+`torch.profiler` 在 `LLM` 主进程看不到 EngineCore 子进程的 kernel，只适合做
+CPU/加载阶段的粗看。
 
 ## 日志和启动阶段
 

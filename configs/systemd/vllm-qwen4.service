@@ -1,5 +1,5 @@
 [Unit]
-Description=Qwen4-35B-A3B vLLM (MI210, W8A8, 256K)
+Description=Qwen4-35B-A3B vLLM (MI210, W8A8)
 After=network-online.target remote-fs.target
 Wants=network-online.target
 # 改成你的模型库挂载点；systemd 会等待这个路径可用
