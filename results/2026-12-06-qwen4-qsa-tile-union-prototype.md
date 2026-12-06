@@ -99,6 +99,29 @@ token 到 31679）。真实重叠比合成数据低很多：
   `7.815/(4.469+2.66)=1.10×`。必须把它做成无 host sync 的 Triton kernel，
   目标 <0.5ms；否则真实收益会被构建吃掉。
 
+## block 级 union 构建（无 host sync）
+
+真实 token 每 4 个是一组（已验证 `token % 4 == 0..3`），`token // 4` 就是
+block id，每行 512 个唯一 block。把构建改成 block 级、全部用 GPU 算子
+（sort / diff / cumsum / scatter），不含 host sync：
+
+| R | kernel | build | 净加速 | kernel-only | 真实并集 token |
+|---|---:|---:|---:|---:|---:|
+| **2, BN=32, w2** | **5.01 ms** | **0.97 ms** | **1.31×** | **1.56×** | 2,809 |
+| 4, BN=32, w2 | 5.27 ms | 0.98 ms | 1.25× | 1.48× | 4,145 |
+| 8, BN=16, w4 | 6.38 ms | 1.06 ms | 1.05× | 1.22× | 6,675 |
+
+（baseline 7.81 ms，T=2112。）
+
+- **membership 修正**：共享 block 必须给**所有**选中它的行置位，不能只给排序后
+  第一次出现的那一行；修之前误差 0.56，修之后 0.0535。
+- **剩余误差全部来自 tail**：union 与「当前 kernel 只喂 2048 token」的 maxerr
+  是 **0.00098**；与 2051 token 基线的 0.11 是 tail（query 自己的当前 token，
+  softmax 权重很大）。**生产集成必须把每个 query 的 tail 并入同一个 online
+  softmax**，不能省。
+- 结论：真实 kernel 1.56×（R=2），含 torch 构建净 1.31×。下一步把构建做成
+  Triton（目标 <0.5ms）并加 tail pass，净收益目标 1.4×+。
+
 ## 参考：Gemini 4 Neon 的 kernel 做法
 
 Gemini 4 Neon（Google，2026-11-18）在 kernelbench 上有 audited 结果：
