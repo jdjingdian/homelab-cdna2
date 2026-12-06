@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-06",
+  "gpu": "AMD Instinct MI210 gfx90a 64GB",
+  "power_cap_w": 200,
+  "runtime": {
+    "vllm": "0.33.0rc1.dev229+g3966924d5.rocm72",
+    "torch": "2.13.0+git733fca1",
+    "transformers": "5.20.2"
+  },
+  "model": "local-Qwen4-35B-A3B-W8A8-INT8",
+  "service": {
+    "max_model_len": 262144,
+    "max_num_seqs": 1,
+    "gpu_memory_utilization": 0.92,
+    "cudagraph": true,
+    "language_model_only": true
+  },
+  "kv_cache_tokens": 1046543,
+  "hbm_used_gib": 58.8,
+  "power_measured": false,
+  "request": {
+    "prompt_tokens": 259093,
+    "completion_tokens": 16,
+    "concurrency": 1
+  },
+  "runs": {
+    "cold": {
+      "ttft_s": 108.28,
+      "prefill_tok_s": 2392.8,
+      "decode_tok_s": 73.82,
+      "note": "QSA and fused_moe Triton JIT during the request"
+    },
+    "warm": {
+      "ttft_s": 101.93,
+      "prefill_tok_s": 2541.8,
+      "decode_tok_s": 83.5,
+      "note": "different nonce; JIT complete"
+    },
+    "prefix_cache_hit": {
+      "ttft_s": 0.81,
+      "decode_tok_s": 87.66,
+      "note": "same prompt as the cold run; KV reused"
+    }
+  }
+}

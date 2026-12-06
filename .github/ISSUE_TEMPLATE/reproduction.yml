@@ -1,0 +1,76 @@
+name: Reproduction report
+description: Report a reproduction attempt, a failure, or a documentation gap
+title: "[repro] "
+labels: ["reproduction"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please include the exact versions and the failing stage. Logs and dmesg lines help more than a summary.
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU
+      placeholder: AMD Instinct MI210 64GB, gfx90a
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Host
+      placeholder: Ubuntu 24.04, kernel 6.8, VM or bare metal, RAM
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Runtime versions
+      placeholder: ROCm 7.2.4, vLLM 0.33..., torch 2.13..., transformers 5.20.2
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Stage
+      options:
+        - install runtime
+        - load FP8 model
+        - convert W8A8
+        - prepare overlay
+        - start server
+        - short request
+        - 256K benchmark
+        - rollback
+        - documentation
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command
+      description: The exact command or config used
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Error or unexpected result
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: dmesg
+    attributes:
+      label: dmesg / rocm-smi
+      description: Relevant GPU lines; do not paste unrelated logs
+      render: shell
+    validations:
+      required: false
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+      description: What you expected, and which document section led you there
+    validations:
+      required: false

@@ -1,0 +1,46 @@
+# 脚本
+
+| 脚本 | 作用 |
+|---|---|
+| `check-gpu.sh` | 检查 `gfx90a`、`rocm-smi` 和 dmesg 的 reset/AER/KIQ/HDP；KFD userptr 警告只提示 |
+| `prepare-qwen4-overlay.sh` | 生成 vLLM overlay：config 改名到 Qwen4Exp、补 tokenizer `vocab_file`、其余文件 symlink |
+| `run-vllm-qwen4.sh` | 用环境变量启动 `vllm serve`；systemd 和 `configs/vllm-qwen4-256k.sh` 都调用它 |
+| `convert_qwen4_fp8_to_w8a8.py` | 官方 FP8 → W8A8 experts；PLE 保持 FP8 |
+| `bench_openai_longctx.py` | 长上下文 prefill/decode 基准；支持 nonce 避开前缀缓存 |
+
+## 运行顺序
+
+```bash
+# 1. GPU 检查
+scripts/check-gpu.sh
+
+# 2. 准备 overlay（SRC 可以是官方 FP8 或 W8A8 目录）
+scripts/prepare-qwen4-overlay.sh \
+  /path/to/models/Qwen4-35B-A3B/local-Qwen4-35B-A3B-W8A8-INT8 \
+  "$HOME/qwen4-w8a8-exp"
+
+# 3. 启动
+export VLLM_BIN=$HOME/vllm033/bin/vllm
+export MODEL_DIR=$HOME/qwen4-w8a8-exp
+export CHAT_TEMPLATE=$MODEL_DIR/tokenizer-compat/chat_template.jinja
+configs/vllm-qwen4-256k.sh
+
+# 4. 基准（另开终端；使用 vLLM venv，带相同 LD_LIBRARY_PATH）
+export LD_LIBRARY_PATH=$HOME/rocm10-core:$HOME/vllm033/lib:/opt/rocm/lib:/opt/rocm/lib64
+$HOME/vllm033/bin/python scripts/bench_openai_longctx.py \
+  --tokenizer "$HOME/qwen4-w8a8-exp" \
+  --prompt-tokens 260000 --max-tokens 16 \
+  --nonce "$(date +%s)"
+```
+
+`bench_openai_longctx.py` 需要 `transformers` 和 `torch`，所以要用 vLLM venv 运行；如果系统已安装匹配的 `rocprofiler-sdk`，可以去掉 `rocm10-core` 前缀。
+
+## 转换脚本
+
+```bash
+$HOME/vllm033/bin/python scripts/convert_qwen4_fp8_to_w8a8.py \
+  --src /path/to/Qwen-Qwen4-35B-A3B-FP8 \
+  --dst /path/to/local-Qwen4-35B-A3B-W8A8-INT8
+```
+
+脚本逐 shard 处理，不会把整个模型读进内存。输出目录需要约 56.2GiB 空间。转换完的 `config.json` 已经包含 compressed-tensors 配置和 `ple_embedding_dtype`，可以直接交给 `prepare-qwen4-overlay.sh`。

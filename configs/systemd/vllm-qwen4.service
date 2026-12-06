@@ -1,0 +1,27 @@
+[Unit]
+Description=Qwen4-35B-A3B vLLM (MI210, W8A8, 256K)
+After=network-online.target remote-fs.target
+Wants=network-online.target
+# 改成你的模型库挂载点；systemd 会等待这个路径可用
+RequiresMountsFor=/mnt/models
+
+[Service]
+Type=simple
+# 改成运行 vLLM 的服务账号
+User=llm
+Group=llm
+WorkingDirectory=/opt/homelab-cdna2
+# 绝对路径；可从 configs/vllm-qwen4.env 改写
+EnvironmentFile=/etc/homelab-cdna2/vllm-qwen4.env
+ExecStart=/opt/homelab-cdna2/scripts/run-vllm-qwen4.sh
+Restart=always
+RestartSec=10
+TimeoutStartSec=1800
+TimeoutStopSec=60
+KillSignal=SIGTERM
+LimitNOFILE=1048576
+OOMScoreAdjust=-500
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target
