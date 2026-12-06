@@ -144,6 +144,23 @@ decode 不变（86.9–92.1）。1M 的 late chunk 会把 indexer 行切片压�
 kernel，覆盖 decode）。详见
 [results/2026-12-07-qwen4-qsa-indexer-gemm.md](../results/2026-12-07-qwen4-qsa-indexer-gemm.md)。
 
+### 160W 夜间档（2026-12-07）
+
+为了降噪把 power cap 降到 160W（`sudo rocm-smi --setpoweroverdrive 160`），
+代价约 −17~19%：
+
+| 场景 | 200W | 160W |
+|---|---:|---:|
+| 32K 热 | 6,906 | **5,707** |
+| 256K | 5,693 | **4,611** |
+| 256K TTFT | 45.5s | 56.2s |
+
+160W 下 indexer 修复后的剩余瓶颈：dense BF16 GEMM 25.3%、union 18.3%、
+MoE 17.0%、indexer GEMM 15.8%、GDN 6.7%、hyperconnection 4.3%、
+top-k 3.6%。8K 在 160W 下需要 +73%，近期不现实；200W 下做到 8K 有机会，
+但需要 indexer K 连续化、union split-K、MoE grouped GEMM 等多项同时兑现。
+详见 [results/2026-12-07-qwen4-160w-profile-and-levers.md](../results/2026-12-07-qwen4-160w-profile-and-levers.md)。
+
 ## 短上下文
 
 8K 上下文的 64 token 请求在 1.6 s 内完成，端到端约 40 tok/s。这个数字包含 prefill 和首个 decode 的调度开销，不是纯 decode 吞吐。
