@@ -21,6 +21,8 @@
 | `compare_quality.py` | 对比优化/基线两套 greedy 输出 |
 | `check_indexer_pack_bitexact.py` | 真实 dump 上对比 packed scorer 与 paged scorer 的 bit-exact |
 | `bench_indexer_pack.py` | pack + packed scorer 微基准（真实页表） |
+| `bench_qsa_union_longctx.py` | union 长上下文扫描（分散 block id，避免合并访问假象） |
+| `diag_real_tail.py` / `diag_union_synth.py` | union/tail 数值诊断 |
 | `quantize_qwen4_dense_w8a8.py` | QSA qkv/o + GDN out_proj 的 dense int8 变体（已验证为负结果，保留作记录） |
 
 ## 运行顺序
