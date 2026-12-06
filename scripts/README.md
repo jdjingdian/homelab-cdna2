@@ -9,6 +9,10 @@
 | `bench_openai_longctx.py` | 长上下文 prefill/decode 基准；支持 nonce 避开前缀缓存 |
 | `moe-tuned-E256-N512-MI210.json` | MI210 MoE 配置副本 + 8192-token entry（`VLLM_TUNED_CONFIG_FOLDER` 用） |
 | `bench_moe_int8_sweep.py` | 合成 int8 MoE 微基准；扫 BLOCK_M/N/K、warps、stages（需停服务） |
+| `bench_moe_int8_m7392_sweep.py` / `_explore2.py` | M=7392/676 的 MoE 专用扫描（真实 chunk 尺寸） |
+| `bench_moe_int8_ab.py` | MoE 新旧配置同场 A/B（连续负载、温度对齐） |
+| `check_moe_config_bitexact.py` | 新旧 MoE 配置在同一组输入上的逐位对比 |
+| `summarize_moe_trace.py` | 从 trace 汇总 MoE kernel 时间 |
 | `bench_qsa_sparse_triton.py` | QSA sparse attention 微基准；扫 BM/BN/warps/stages（需停服务） |
 | `bench_qsa_tile_union.py` | QSA tile-union 原型；对比 per-row kernel，验证正确性并测加速 |
 | `bench_qsa_tile_union_real.py` | 用 /tmp/qsa_l3.pt 的真实 top-k 索引测 token 级 union |
