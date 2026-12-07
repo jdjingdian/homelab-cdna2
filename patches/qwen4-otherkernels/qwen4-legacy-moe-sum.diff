@@ -1,0 +1,24 @@
+--- /home/magicdian/vllm033/lib/python3.12/site-packages/vllm/model_executor/layers/fused_moe/fused_moe.py.bak.20261207-other19	2026-12-07 08:55:08.390000000 +0000
++++ /home/magicdian/vllm033/lib/python3.12/site-packages/vllm/model_executor/layers/fused_moe/fused_moe.py	2026-12-07 10:22:50.102000000 +0000
+@@ -1942,9 +1942,17 @@
+         B_bias=w2_bias,
+     )
+ 
+-    ops.moe_sum(
+-        intermediate_cache3.view(*intermediate_cache3.size()),
+-        out_hidden_states,
+-    )
++    if os.environ.get("VLLM_QWEN4_TRITON_MOE_SUM", "0") == "1":
++        from vllm.model_executor.layers.qwen4_moe_tail import triton_moe_sum
++
++        triton_moe_sum(
++            intermediate_cache3.view(*intermediate_cache3.size()),
++            out_hidden_states,
++        )
++    else:
++        ops.moe_sum(
++            intermediate_cache3.view(*intermediate_cache3.size()),
++            out_hidden_states,
++        )
+ 
+     return out_hidden_states

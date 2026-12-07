@@ -1,0 +1,15 @@
+--- /home/magicdian/vllm033/lib/python3.12/site-packages/vllm/model_executor/layers/fused_moe/experts/triton_moe.py.bak.20261207-other19	2026-12-07 08:55:08.389000000 +0000
++++ /home/magicdian/vllm033/lib/python3.12/site-packages/vllm/model_executor/layers/fused_moe/experts/triton_moe.py	2026-12-07 10:22:50.101000000 +0000
+@@ -670,6 +670,12 @@
+             # Skip the slots whose expert is not on this rank: the rows the
+             # alignment dropped, or the zeros the `-1` blocks wrote.
+             ops.moe_sum(input, output, topk_ids, expert_map)
++        elif os.environ.get("VLLM_QWEN4_TRITON_MOE_SUM", "0") == "1":
++            from vllm.model_executor.layers.qwen4_moe_tail import (
++                triton_moe_sum,
++            )
++
++            triton_moe_sum(input, output)
+         else:
+             ops.moe_sum(input, output)
+ 

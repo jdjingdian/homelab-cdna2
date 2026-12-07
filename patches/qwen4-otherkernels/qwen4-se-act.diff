@@ -1,0 +1,44 @@
+--- /home/magicdian/vllm033/lib/python3.12/site-packages/vllm/model_executor/models/qwen2_moe.py.bak.20261207-other19	2026-12-06 06:37:43.641000000 +0000
++++ /home/magicdian/vllm033/lib/python3.12/site-packages/vllm/model_executor/models/qwen2_moe.py	2026-12-07 10:22:50.103000000 +0000
+@@ -25,6 +25,7 @@
+ # limitations under the License.
+ """Inference-only Qwen2MoE model compatible with HuggingFace weights."""
+ 
++import os
+ from collections.abc import Iterable
+ from itertools import islice
+ from typing import Any
+@@ -39,6 +40,9 @@
+ from vllm.distributed import get_pp_group, get_tensor_model_parallel_world_size
+ from vllm.logger import init_logger
+ from vllm.model_executor.layers.activation import SiluAndMul
++from vllm.model_executor.layers.qwen4_moe_tail import (
++    silu_and_mul_f32,
++)
+ from vllm.model_executor.layers.attention import Attention
+ from vllm.model_executor.layers.fused_moe import (
+     FusedMoEFactory,
+@@ -111,11 +115,22 @@
+                 f"Unsupported activation: {hidden_act}. Only silu is supported for now."
+             )
+         self.act_fn = SiluAndMul()
++        # Qwen4 exp #19: optional bit-exact Triton SwiGLU kernel
++        # (single-rounded fp32, same result as inductor's fused
++        # mul_silu_slice kernel, ~1.6x faster).
++        self._qwen4_act_custom = (
++            os.environ.get("VLLM_QWEN4_SE_ACT_CUSTOM", "0") == "1"
++        )
+         self.expert_gate = expert_gate
+ 
+     def forward(self, x):
+         gate_up, _ = self.gate_up_proj(x)
+-        out = maybe_fused_act_quant(self.act_fn, gate_up, self.down_proj)
++        if self._qwen4_act_custom:
++            out = silu_and_mul_f32(gate_up)
++        else:
++            out = maybe_fused_act_quant(
++                self.act_fn, gate_up, self.down_proj
++            )
+         out, _ = self.down_proj(out)
+ 
+         if self.expert_gate is not None:
