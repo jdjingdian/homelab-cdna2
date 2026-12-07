@@ -262,6 +262,27 @@ Profile 瓶颈：bf16 skinny GEMV **42%**、MoE 25%、QSA 10%、HC 11%、GDN 7.6
   PLE/布局）可用；**M=1 专用全部失效**（Triton GEMV、MoE `"1"` tile、QSA
   1-row、indexer 1-row/top-k），需按 verify 的 M=D+1 重调。
 
+## MTP N=1（2026-12-07，160W）
+
+```bash
+--speculative-config '{"method":"mtp","num_speculative_tokens":1}'
+--max-model-len 917504   # 0.95 util 下 KV 964,315
+```
+
+| 指标 | 非投机 | MTP N=1 |
+|---|---:|---:|
+| decode（2K/128 greedy） | 80.14 | **95.07（+18.6%）** |
+| accept rate（自然 prompt） | — | **82.9%** |
+| 32K prefill | 6,094 | 5,814（**−4.6%**） |
+
+- 无损：固定 prompt greedy 64 token 与非投机逐 token 相同；仅在一个完全平局
+  （margin=0）处可翻转，属 near-tie。
+- N=2 / N=3 更差（64.57 / 76.85），只上 N=1。
+- 旧失败根因是 `draft_lm_head_quantization=fp8`（gfx90a 无 FP8 ScaledMM），
+  去掉即可；`index_share_for_mtp_iteration` 不设。
+- **代价**：1M window 降到 917K（KV 964,315）；32K prefill −4.6%（draft 对
+  整块 prefill token 跑一遍，固有开销）。0.99 util 恢复 1M 未验证。
+
 ## 短上下文
 
 8K 上下文的 64 token 请求在 1.6 s 内完成，端到端约 40 tok/s。这个数字包含 prefill 和首个 decode 的调度开销，不是纯 decode 吞吐。
