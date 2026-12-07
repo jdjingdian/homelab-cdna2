@@ -136,3 +136,73 @@ TunableOp CSV，chunk 8192，1M，0.95）；`VLLM_QSA_INDEXER_HEADS` 是唯一�
   （kernel +11.7%，bit-exact，零风险）。
 - 真正能改变 scorer 占比的只能是对 549 行档也有效的改动（例如减少 logits 写回
   或与 top-k 融合，但 #10 已判 top-k 融合上限 <1%）。
+
+---
+
+# 组合实验 16b：logits workspace 512MB + head-stack（200W）
+
+日期：2026-12-07（UTC 08:21–08:39） | 同上环境，200W 不变
+
+## 结论
+
+**无收益（256K −0.23%），不采纳；已回退 128MB / heads=0。**
+512MB workspace 把 256K 尾段的 scorer 行数从 549 提到 **~2198**，该档 head-stack
+kernel 确实快 **+11.2%**，但同场 E2E **256K 6,889.1 → 6,873.1（−0.23%）**、
+32K 7,389.6 → 7,376.2（−0.18%），反而略降。原因是 scorer 只占 4.6% E2E
+（+11% kernel 的上限约 +0.5%），而 512MB 工作区带来可恢复的 allocator OOM 与
+更大的临时分配开销，抵消了收益。1GB 档未试：512MB 已不满足“无 OOM”前置条件。
+
+## workspace / KV
+
+- `VLLM_QSA_LOGITS_WORKSPACE_MB`（测试期把 `qsa.py` 的
+  `_LOGITS_WORKSPACE_BYTES` 改成 env 覆盖，默认 128MB）。
+- 512MB ⇒ 256K 尾段 `rows_per_chunk = 512MB/(61056×4) ≈ 2198`（原 128MB ⇒ 549）；
+  1GB 理论 ≈ 4396。
+- **KV cache size 两臂都是 1,137,527 tokens**（`GPU KV cache size`），
+  ≥ 1,048,576，未因 workspace 变小；startup 的 profile run 未分配满工作区。
+- **异常**：512MB 臂在 256K r1（08:30:16）出现一次
+  `HIPCachingAllocator ... OOM ... trying to allocate 505,413,632 bytes
+  (free: 0)`；torch 回收缓存后重试成功，请求正常完成，服务未崩。这仍是
+  “无 OOM”门限不满足，因此没有继续 1GB。
+
+## kernel（新行数档，含 L2 flush）
+
+| rows | 逐 head 基线 | head-stack | 增益 | maxerr / top-512 / vis |
+|---:|---:|---:|---:|---|
+| 549 | 0.620 ms | 0.644 ms | −3.8%（小样本噪声，前一测 +2.1%） | 0 / ✓ / ✓ |
+| **2196**（512MB 尾段） | 2.842 ms | **2.555 ms** | **+11.2%**（53.7 vs 48.3 TFLOPS） | 0 / ✓ / ✓ |
+| **4392**（1GB 尾段） | 5.997 ms | **5.357 ms** | **+12.0%**（51.3 vs 45.8 TFLOPS） | 0 / ✓ / ✓ |
+
+组合后数值仍 **bit-exact（maxerr 0、top-512 集合一致、visible 一致）**：workspace
+只改变每调用行数，逐行/逐 head 数学不变。
+
+## 同场 200W E2E
+
+| 场景 | 旧：128MB + heads=0（3 次） | 新：512MB + heads=1（3 次） | 变化 |
+|---|---:|---:|---:|
+| 32K 热 | 7396.4 / 7389.6 / 7380.0，median **7389.6** | 7371.8 / 7387.1 / 7376.2，median **7376.2** | **−0.18%** |
+| 256K | 6942.8 / 6889.1 / 6849.5，median **6889.1**（TTFT 37.32/37.61/37.83 s） | 6849.7 / 6905.7 / 6873.1，median **6873.1**（TTFT 37.83/37.52/37.70 s） | **−0.23%** |
+
+（32K 首轮 warmup 未计入：旧 7376.1 / 新 5285.6；新臂 warmup 明显偏低，是首次
+分配 512MB logits 时 allocator 扩容/回收的一次性开销。）
+
+## 决策与回退
+
+- 256K 目标 **<1%** ⇒ 不采纳。`qsa.py` 已从
+  `qsa.py.bak.20261207-ws` 恢复为原文件（md5 `4ab963b5`，常量回到
+  `128 * 1024 * 1024`），env 开关不保留。
+- 服务以旧配置重启：**128MB + heads=0**，KV **1,137,527**、`/health` 200、
+  200W（`power1_cap=200000000`）、dmesg fault **12** 不变、无 OOM。
+- 恢复后 sanity：32K 7386.6 / 7383.6（median **7385.1**）、256K 6939.9 / 6895.1
+  （median **6917.5**），与 pre 一致。
+- 1GB 不做的理由：512MB 已出现可恢复 allocator OOM，且 E2E 为负；1GB 只会放大
+  分配压力，且 head-stack 在 4392 行相对 2196 行只多 ~0.8 个点（+12.0% vs
+  +11.2%），上限仍 <1%。
+
+## 产物
+
+- 原始数据 `/tmp/ab15-h16bpre-out.txt`、`/tmp/ab15-h16b512-out.txt`、
+  `/tmp/ab15-h16bfinal-out.txt`；`/tmp/ws_check.py`（新行数档正确性/计时）
+- 测试期改动已回退：`qsa.py` = `qsa.py.bak.20261207-ws`（md5 `4ab963b5`）
+- head-stack 代码（`qsa_indexer_gemm.py` + `VLLM_QSA_INDEXER_HEADS`，默认 0）
+  保持实验 #16 状态不变
