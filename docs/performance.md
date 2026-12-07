@@ -223,8 +223,9 @@ TunableOp CSV）：
 | 256K median | **6,961**（6,940 / 6,961 / 6,962；TTFT 37.2–37.3s；A/B +1.46%） |
 
 MoE 的 7392 entry 从 `BM128/BN256` 改为 **`BM64/BN128`**（真实路由扫描，
-fused_moe 输出逐位相等），按 256K 目标指标采纳；676 entry 同 tile（该 shape
-慢 5.8%，但不在 32K/256K 主路径）。decode 81–91（8-token 短序列噪声）；
+fused_moe 输出逐位相等），按 256K 目标指标采纳；676 entry 后续改为
+**`BM32/BN128/w4`**（该 tail shape 快 8.8%，E2E ≈0.1%）。decode 81–91
+（8-token 短序列噪声）；
 与 160W 全量（5,981 / 5,295）相比约 +24% / +31%。
 TunableOp CSV 是 160W 下调的，200W 重调是后续候选。详见
 [results/2026-12-07-qwen4-200w-baseline.md](../results/2026-12-07-qwen4-200w-baseline.md)。

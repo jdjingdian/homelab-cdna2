@@ -23,6 +23,7 @@
 | `bench_moe_int8_real_routing_200w_sweep.py` | 200W 真实路由 MoE tile 扫描 |
 | `prof_moe_real_routing_200w.py` | 200W MoE profiler / padding / wave 分析 |
 | `bench_moe_int8_tail_shapes.py` | MoE tail shape（M=676 等）扫描 |
+| `bench_moe_int8_bm16_bm32_200w.py` | 200W 真实路由 BM16/BM32 扫描（M=7392/676） |
 | `bench_qsa_sparse_triton.py` | QSA sparse attention 微基准；扫 BM/BN/warps/stages（需停服务） |
 | `bench_qsa_tile_union.py` | QSA tile-union 原型；对比 per-row kernel，验证正确性并测加速 |
 | `bench_qsa_tile_union_real.py` | 用 /tmp/qsa_l3.pt 的真实 top-k 索引测 token 级 union |
