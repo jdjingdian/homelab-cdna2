@@ -76,3 +76,4 @@ $HOME/vllm033/bin/python scripts/convert_qwen4_fp8_to_w8a8.py \
 ```
 
 脚本逐 shard 处理，不会把整个模型读进内存。输出目录需要约 56.2GiB 空间。转换完的 `config.json` 已经包含 compressed-tensors 配置和 `ple_embedding_dtype`，可以直接交给 `prepare-qwen4-overlay.sh`。
+| `bench_qsa_indexer_scorer_sweep_200w.py` | 200W indexer scorer tile 扫描（真实 dump，逐位校验） |
