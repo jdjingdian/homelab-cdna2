@@ -13,6 +13,7 @@
 | `bench_moe_int8_ab.py` | MoE 新旧配置同场 A/B（连续负载、温度对齐） |
 | `check_moe_config_bitexact.py` | 新旧 MoE 配置在同一组输入上的逐位对比 |
 | `summarize_moe_trace.py` | 从 trace 汇总 MoE kernel 时间 |
+| `bench_moe_int8_real_routing.py` | 用真实 topk_ids 路由扫描 MoE tile（均匀路由会反转结论） |
 | `bench_qsa_sparse_triton.py` | QSA sparse attention 微基准；扫 BM/BN/warps/stages（需停服务） |
 | `bench_qsa_tile_union.py` | QSA tile-union 原型；对比 per-row kernel，验证正确性并测加速 |
 | `bench_qsa_tile_union_real.py` | 用 /tmp/qsa_l3.pt 的真实 top-k 索引测 token 级 union |
