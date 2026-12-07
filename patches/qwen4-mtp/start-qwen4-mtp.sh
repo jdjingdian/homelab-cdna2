@@ -7,7 +7,8 @@ UNION_BUILD=${UNION_BUILD:-1}
 ACTQUANT=${ACTQUANT:-1}
 TRITON_GEMV=${TRITON_GEMV:-0}
 MTP_N=${MTP_N:-1}
-MAXLEN=${MAXLEN:-917504}
+MAXLEN=${MAXLEN:-1048576}
+UTIL=${UTIL:-0.99}
 LOGF=${LOGF:-/tmp/qwen4-mtp-n${MTP_N}.log}
 cd /home/magicdian/vllm033 || exit 1
 export ROCM_PATH=/opt/rocm HIP_PATH=/opt/rocm \
@@ -23,12 +24,12 @@ export ROCM_PATH=/opt/rocm HIP_PATH=/opt/rocm \
   VLLM_QWEN4_FUSED_MOE_ACTQUANT=$ACTQUANT \
   VLLM_QWEN4_TRITON_GEMV=$TRITON_GEMV
 SPEC="{\"method\":\"mtp\",\"num_speculative_tokens\":${MTP_N}}"
-echo "MAXLEN=$MAXLEN MTP_N=$MTP_N FAST=$FAST UNION_BUILD=$UNION_BUILD ACTQUANT=$ACTQUANT GEMV=$TRITON_GEMV LOG=$LOGF SPEC=$SPEC"
+echo "MAXLEN=$MAXLEN UTIL=$UTIL MTP_N=$MTP_N FAST=$FAST UNION_BUILD=$UNION_BUILD ACTQUANT=$ACTQUANT GEMV=$TRITON_GEMV LOG=$LOGF SPEC=$SPEC"
 setsid nohup ./bin/vllm serve /home/magicdian/qwen4-w8a8-exp \
   --served-model-name Qwen4-35B-A3B --host 0.0.0.0 --port 8000 \
   --trust-remote-code --language-model-only \
   --max-model-len $MAXLEN --max-num-seqs 1 --max-num-batched-tokens 8192 \
-  --gpu-memory-utilization 0.95 \
+  --gpu-memory-utilization $UTIL \
   --chat-template /home/magicdian/qwen4-w8a8-exp/tokenizer-compat/chat_template.jinja \
   --speculative-config "$SPEC" \
   < /dev/null > "$LOGF" 2>&1 &
