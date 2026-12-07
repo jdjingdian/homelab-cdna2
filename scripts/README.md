@@ -83,3 +83,4 @@ $HOME/vllm033/bin/python scripts/convert_qwen4_fp8_to_w8a8.py \
 | `verify_qwen4_hc_gate_ulp.py` / `inspect_qwen4_hc_gate_diff.py` | hc gate 的 ulp 校验 / 差异检查 |
 | `bench_moe_sum_triton.py` / `bench_se_act.py` | bit-exact Triton moe_sum / shared-expert SwiGLU 微基准 |
 | `bench_actquant_iso.py` / `bench_actquant_tune.py` | SiLU+quant 隔离/调优 |
+| `bench_qwen4_decode.py` | 2K/128 greedy decode A/B（tok/s） |

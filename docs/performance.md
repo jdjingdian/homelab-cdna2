@@ -236,6 +236,20 @@ fused_moe 输出逐位相等），按 256K 目标指标采纳；676 entry 后续
 TunableOp CSV 是 160W 下调的，200W 重调是后续候选。详见
 [results/2026-12-07-qwen4-200w-baseline.md](../results/2026-12-07-qwen4-200w-baseline.md)。
 
+## Decode 200W（2026-12-07）
+
+2K prompt / 128 output / greedy，`(completion-1)/(total-ttft)`，3-run median：
+
+| 配置 | decode |
+|---|---:|
+| 改前 | 81.33 tok/s |
+| 改后（QSA sparse `partial_warps 4→2` + MoE `M=1` tile `BM16/BN32/BK256/G8/w2`） | **84.00 tok/s（+3.28%）** |
+
+两项均逐位相等；32K prefill 无回退（7,396），32K decode 84.5。
+Profile 瓶颈：bf16 skinny GEMV **42%**、MoE 25%、QSA 10%、HC 11%、GDN 7.6%；
+1 行 kernel 的延迟/固定开销为主（权重 roofline ~2ms vs 实际 ~11.9ms/step）。
+**无 MTP 下 150 tok/s 不可达，需要 MTP/DFlash2。**
+
 ## 短上下文
 
 8K 上下文的 64 token 请求在 1.6 s 内完成，端到端约 40 tok/s。这个数字包含 prefill 和首个 decode 的调度开销，不是纯 decode 吞吐。
