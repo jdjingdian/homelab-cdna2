@@ -266,7 +266,7 @@ Profile 瓶颈：bf16 skinny GEMV **42%**、MoE 25%、QSA 10%、HC 11%、GDN 7.6
 
 ```bash
 --speculative-config '{"method":"mtp","num_speculative_tokens":1}'
---max-model-len 1048576 --gpu-memory-utilization 0.99   # KV 1,082,972（1.03×）
+--max-model-len 1048576 --gpu-memory-utilization 0.99   # KV 1,068,380（1.02×）
 # 0.95 util 下 MTP 只能 917,504（KV 964,315）
 ```
 
@@ -282,8 +282,8 @@ Profile 瓶颈：bf16 skinny GEMV **42%**、MoE 25%、QSA 10%、HC 11%、GDN 7.6
 - 旧失败根因是 `draft_lm_head_quantization=fp8`（gfx90a 无 FP8 ScaledMM），
   去掉即可；`index_share_for_mtp_iteration` 不设。
 - **代价**：32K prefill **−4.6%**（draft 对整块 prefill token 跑一遍，固有
-  开销）。0.95 util 下 MTP 只能 917K；**0.99 util 下 1M 可用**
-  （KV 1,082,972，余量 <1%，需压测）。
+  开销）。0.95 util 下 MTP 只能 917K；**0.985 util 下 1M 可用**
+  （KV 1,068,380，余量 <1%，需压测）。
 
 ## 短上下文
 

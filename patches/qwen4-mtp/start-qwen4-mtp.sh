@@ -8,7 +8,7 @@ ACTQUANT=${ACTQUANT:-1}
 TRITON_GEMV=${TRITON_GEMV:-0}
 MTP_N=${MTP_N:-1}
 MAXLEN=${MAXLEN:-1048576}
-UTIL=${UTIL:-0.99}
+UTIL=${UTIL:-0.985}
 LOGF=${LOGF:-/tmp/qwen4-mtp-n${MTP_N}.log}
 cd /home/magicdian/vllm033 || exit 1
 export ROCM_PATH=/opt/rocm HIP_PATH=/opt/rocm \
