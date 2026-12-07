@@ -1,0 +1,30 @@
+--- /home/magicdian/start-qwen4-160w.sh.bak.20261207-gdntune	2026-12-07 03:39:03.327000000 +0000
++++ /home/magicdian/start-qwen4-160w.sh	2026-12-07 03:54:29.518000000 +0000
+@@ -3,6 +3,9 @@
+ FAST=${FAST:-0}
+ PROF=${PROF:-0}
+ UNION_BUILD=${UNION_BUILD:-1}
++GDN_TUNE=${GDN_TUNE:-0}
++GDN_AITER_PREP=${GDN_AITER_PREP:-0}
++GDN_AITER_AUTOTUNE=${GDN_AITER_AUTOTUNE:-0}
+ LOGF=${LOGF:-/tmp/qwen4-1m-final.log}
+ cd /home/magicdian/vllm033 || exit 1
+ export ROCM_PATH=/opt/rocm HIP_PATH=/opt/rocm \
+@@ -13,12 +16,15 @@
+   PYTORCH_TUNABLEOP_ENABLED=1 PYTORCH_TUNABLEOP_TUNING=0 \
+   PYTORCH_TUNABLEOP_FILENAME=/home/magicdian/tunableop_rocm.csv \
+   HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
+-  QWEN4_HC_FAST=$FAST
++  QWEN4_HC_FAST=$FAST \
++  VLLM_GDN_TUNE=$GDN_TUNE \
++  VLLM_GDN_AITER_PREP=$GDN_AITER_PREP \
++  GATED_DELTA_RULE_TRITON_AUTOTUNE=$GDN_AITER_AUTOTUNE
+ EXTRA=""
+ if [ "$PROF" = "1" ]; then
+   EXTRA="--profiler-config {\"profiler\":\"torch\",\"torch_profiler_dir\":\"/tmp/vllm-prof3\",\"torch_profiler_with_stack\":false}"
+ fi
+-echo "FAST=$FAST PROF=$PROF UNION_BUILD=$UNION_BUILD LOG=$LOGF"
++echo "FAST=$FAST PROF=$PROF UNION_BUILD=$UNION_BUILD GDN_TUNE=$GDN_TUNE GDN_AITER_PREP=$GDN_AITER_PREP GDN_AITER_AUTOTUNE=$GDN_AITER_AUTOTUNE LOG=$LOGF"
+ setsid nohup ./bin/vllm serve /home/magicdian/qwen4-w8a8-exp \
+   --served-model-name Qwen4-35B-A3B --host 0.0.0.0 --port 8000 \
+   --trust-remote-code --language-model-only \

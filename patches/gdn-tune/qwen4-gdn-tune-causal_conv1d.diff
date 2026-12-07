@@ -1,0 +1,32 @@
+--- /home/magicdian/vllm033/lib/python3.12/site-packages/vllm/model_executor/layers/mamba/ops/causal_conv1d.py.bak.20261207-gdntune	2026-12-07 03:27:41.445000000 +0000
++++ /home/magicdian/vllm033/lib/python3.12/site-packages/vllm/model_executor/layers/mamba/ops/causal_conv1d.py	2026-12-07 03:54:29.518000000 +0000
+@@ -5,6 +5,8 @@
+ # Adapted from https://github.com/Dao-AILab/causal-conv1d/blob/main/causal_conv1d/causal_conv1d_interface.py
+ 
+ 
++import os
++
+ import numpy as np
+ import torch
+ 
+@@ -475,7 +477,7 @@
+     stride_istate_dim = 0
+     stride_istate_token = 0
+     num_cache_lines = 0
+-    BLOCK_M = 8
++    BLOCK_M = int(os.environ.get("VLLM_CONV1D_BLOCK_M", "32" if os.environ.get("VLLM_GDN_TUNE", "0") == "1" else "8"))
+     if conv_states is not None:
+         # extensions to support vLLM:
+         # 1. conv_states is used to replaced initial_states
+@@ -627,8 +629,9 @@
+         NP2_STATELEN=np2_statelen,
+         # launch_cooperative_grid=True
+         BLOCK_M=BLOCK_M,
+-        BLOCK_N=256,
+-        num_stages=2,
++        BLOCK_N=int(os.environ.get("VLLM_CONV1D_BLOCK_N", "512" if os.environ.get("VLLM_GDN_TUNE", "0") == "1" else "256")),
++        num_stages=int(os.environ.get("VLLM_CONV1D_NUM_STAGES", "2")),
++        num_warps=int(os.environ.get("VLLM_CONV1D_NUM_WARPS", "2" if os.environ.get("VLLM_GDN_TUNE", "0") == "1" else "4")),
+         launch_pdl=current_platform.is_arch_support_pdl(),
+     )
+     return out.to(original_x_dtype)

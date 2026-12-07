@@ -1,0 +1,153 @@
+--- /home/magicdian/vllm033/lib/python3.12/site-packages/aiter/ops/triton/_triton_kernels/gated_delta_net/prefill/fused_solve_tril_recompute.py.bak.20261207-gdntune	2026-12-07 03:32:03.842000000 +0000
++++ /home/magicdian/vllm033/lib/python3.12/site-packages/aiter/ops/triton/_triton_kernels/gated_delta_net/prefill/fused_solve_tril_recompute.py	2026-12-07 03:36:47.363000000 +0000
+@@ -157,6 +157,7 @@
+     DOT_PRECISION: tl.constexpr,
+     USE_EXP2: tl.constexpr = False,
+     LOWP_DTYPE_IS_BF16: tl.constexpr = False,
++    WU_TOKEN_MAJOR: tl.constexpr = False,
+ ):
+     i_t, i_bh = tl.program_id(0), tl.program_id(1)
+     i_b, i_h = i_bh // H, i_bh % H
+@@ -313,10 +314,16 @@
+         eg3 = exp(_bp_ld1d(g_base, T, 1, i_t * BT + 48, 16))
+ 
+     v_base = v + (bos * H + i_h) * V
+-    if IS_VARLEN:
++    if WU_TOKEN_MAJOR:
++        # Same buffers viewed as [B, T, H, V] instead of [B, H, T, V].
++        u_base = u + (bos * H + i_h) * V
++        u_row_stride = H * V
++    elif IS_VARLEN:
+         u_base = u + (i_h * T_flat + bos) * V
++        u_row_stride = V
+     else:
+         u_base = u + (((i_b * H + i_h) * T_flat) * V)
++        u_row_stride = V
+ 
+     for i_v in range(tl.cdiv(V, BV)):
+         vb0 = (
+@@ -350,13 +357,13 @@
+         )
+ 
+         _bp_st2d(
+-            u_base, T, V, V, i_t * BT, i_v * BV, u0.to(u_base.dtype.element_ty), 16, BV
++            u_base, T, V, u_row_stride, i_t * BT, i_v * BV, u0.to(u_base.dtype.element_ty), 16, BV
+         )
+         _bp_st2d(
+             u_base,
+             T,
+             V,
+-            V,
++            u_row_stride,
+             i_t * BT + 16,
+             i_v * BV,
+             u1.to(u_base.dtype.element_ty),
+@@ -367,7 +374,7 @@
+             u_base,
+             T,
+             V,
+-            V,
++            u_row_stride,
+             i_t * BT + 32,
+             i_v * BV,
+             u2.to(u_base.dtype.element_ty),
+@@ -378,7 +385,7 @@
+             u_base,
+             T,
+             V,
+-            V,
++            u_row_stride,
+             i_t * BT + 48,
+             i_v * BV,
+             u3.to(u_base.dtype.element_ty),
+@@ -387,10 +394,15 @@
+         )
+ 
+     k_base = k + (bos * Hg + i_h // (H // Hg)) * K
+-    if IS_VARLEN:
++    if WU_TOKEN_MAJOR:
++        w_base = w + (bos * H + i_h) * K
++        w_row_stride = H * K
++    elif IS_VARLEN:
+         w_base = w + (i_h * T_flat + bos) * K
++        w_row_stride = K
+     else:
+         w_base = w + (((i_b * H + i_h) * T_flat) * K)
++        w_row_stride = K
+ 
+     for i_k in range(tl.cdiv(K, BK)):
+         kb0 = (
+@@ -420,13 +432,13 @@
+         w3 = tl.dot(h41, kb0) + tl.dot(h42, kb1) + tl.dot(h43, kb2) + tl.dot(h44, kb3)
+ 
+         _bp_st2d(
+-            w_base, T, K, K, i_t * BT, i_k * BK, w0.to(w_base.dtype.element_ty), 16, BK
++            w_base, T, K, w_row_stride, i_t * BT, i_k * BK, w0.to(w_base.dtype.element_ty), 16, BK
+         )
+         _bp_st2d(
+             w_base,
+             T,
+             K,
+-            K,
++            w_row_stride,
+             i_t * BT + 16,
+             i_k * BK,
+             w1.to(w_base.dtype.element_ty),
+@@ -437,7 +449,7 @@
+             w_base,
+             T,
+             K,
+-            K,
++            w_row_stride,
+             i_t * BT + 32,
+             i_k * BK,
+             w2.to(w_base.dtype.element_ty),
+@@ -448,7 +460,7 @@
+             w_base,
+             T,
+             K,
+-            K,
++            w_row_stride,
+             i_t * BT + 48,
+             i_k * BK,
+             w3.to(w_base.dtype.element_ty),
+@@ -657,6 +669,7 @@
+     num_decode_tokens: int = 0,
+     prefill_metadata: GatedDeltaRulePrefillMetadata | None = None,
+     execution_mode: str = "auto",
++    wu_token_major: bool = False,
+ ) -> tuple[torch.Tensor, torch.Tensor]:
+     """
+     Fused triangular solve + recompute w, u in a single kernel.
+@@ -728,6 +741,9 @@
+         nt=NT,
+         is_varlen=cu_seqlens is not None,
+     )
++    if wu_token_major:
++        # Only the fused kernel implements the token-major output layout.
++        use_split = False
+ 
+     if use_split:
+         return _run_split_path(
+@@ -751,8 +767,12 @@
+             use_exp2=use_exp2,
+         )
+ 
+-    u_out = v.new_empty(B, H, T, V)
+-    w_out = k.new_empty(B, H, T, K)
++    if wu_token_major:
++        u_out = v.new_empty(B, T, H, V)
++        w_out = k.new_empty(B, T, H, K)
++    else:
++        u_out = v.new_empty(B, H, T, V)
++        w_out = k.new_empty(B, H, T, K)
+ 
+     fused_solve_tril_recompute_w_u_kernel[(NT, B * H)](
+         A_raw,
+@@ -775,5 +795,6 @@
+         DOT_PRECISION=FLA_TRIL_PRECISION,
+         USE_EXP2=use_exp2,
+         LOWP_DTYPE_IS_BF16=k.dtype == torch.bfloat16,
++        WU_TOKEN_MAJOR=wu_token_major,
+     )
+     return w_out, u_out

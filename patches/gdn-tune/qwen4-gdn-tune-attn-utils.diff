@@ -1,0 +1,11 @@
+--- /home/magicdian/vllm033/lib/python3.12/site-packages/vllm/v1/attention/backends/utils.py.bak.20261207-gdntune	2026-12-07 03:33:04.336000000 +0000
++++ /home/magicdian/vllm033/lib/python3.12/site-packages/vllm/v1/attention/backends/utils.py	2026-12-07 03:33:04.351000000 +0000
+@@ -1139,7 +1139,7 @@
+     nums_dict: dict[int, dict[str, Any]] = {}
+     batch_ptr = None
+     token_chunk_offset_ptr = None
+-    for BLOCK_M in [8]:  # cover all BLOCK_M values
++    for BLOCK_M in [8, 32]:  # cover all BLOCK_M values
+         nums = -(-seqlens // BLOCK_M)
+         nums_dict[BLOCK_M] = {}
+         nums_dict[BLOCK_M]["nums"] = nums

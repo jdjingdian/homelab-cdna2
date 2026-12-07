@@ -1,0 +1,21 @@
+--- /home/magicdian/vllm033/lib/python3.12/site-packages/vllm/third_party/flash_linear_attention/ops/chunk_o.py.bak.20261207-gdntune	2026-12-07 03:33:04.333000000 +0000
++++ /home/magicdian/vllm033/lib/python3.12/site-packages/vllm/third_party/flash_linear_attention/ops/chunk_o.py	2026-12-07 03:54:29.517000000 +0000
+@@ -10,6 +10,8 @@
+ # ruff: noqa: E501
+ 
+ 
++import os
++
+ import torch
+ 
+ from vllm.triton_utils import tl, triton
+@@ -19,6 +21,9 @@
+ from .utils import FLA_CHUNK_SIZE, check_shared_mem, is_nvidia_hopper
+ 
+ BKV_LIST = [64, 128] if check_shared_mem() else [32, 64]
++if torch.version.hip and os.environ.get("VLLM_GDN_TUNE", "0") == "1":
++    # MI2xx has 64 KiB LDS; a BK/BV=128 tile still fits and is faster than 64.
++    BKV_LIST = [64, 128]
+ NUM_WARPS = [2, 4] if is_nvidia_hopper else [2, 4, 8]
+ 
+ 

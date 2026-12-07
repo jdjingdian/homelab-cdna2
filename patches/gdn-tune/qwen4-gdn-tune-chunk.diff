@@ -1,0 +1,97 @@
+--- /home/magicdian/vllm033/lib/python3.12/site-packages/vllm/third_party/flash_linear_attention/ops/chunk.py.bak.20261207-gdntune	2026-12-07 03:33:04.332000000 +0000
++++ /home/magicdian/vllm033/lib/python3.12/site-packages/vllm/third_party/flash_linear_attention/ops/chunk.py	2026-12-07 03:33:04.350000000 +0000
+@@ -8,6 +8,8 @@
+ # Copyright (c) 2023-2025, Songlin Yang, Yu Zhang
+ # ruff: noqa: E501
+ 
++import os
++
+ import torch
+ 
+ from .chunk_delta_h import chunk_gated_delta_rule_fwd_h
+@@ -34,30 +36,61 @@
+     chunk_offsets: torch.Tensor | None = None,
+     core_attn_out: torch.Tensor | None = None,
+ ):
+-    g = chunk_local_cumsum(
+-        g, chunk_size=FLA_CHUNK_SIZE, cu_seqlens=cu_seqlens, chunk_indices=chunk_indices
+-    )
+-    # obtain WY representation. u is actually the new v.
+-    A = chunk_scaled_dot_kkt_fwd(
+-        k=k,
+-        beta=beta,
+-        g=g,
+-        cu_seqlens=cu_seqlens,
+-        chunk_indices=chunk_indices,
+-        output_dtype=torch.float32,
+-    )
+-    A = solve_tril(
+-        A=A, cu_seqlens=cu_seqlens, chunk_indices=chunk_indices, output_dtype=k.dtype
+-    )
+-    w, u = recompute_w_u_fwd(
+-        k=k,
+-        v=v,
+-        beta=beta,
+-        A=A,
+-        g_cumsum=g,
+-        cu_seqlens=cu_seqlens,
+-        chunk_indices=chunk_indices,
+-    )
++    if os.environ.get("VLLM_GDN_AITER_PREP", "0") == "1":
++        # AITER fused prepare pair (cumsum+KKT, solve_triangular+recompute_w_u).
++        # use_exp2=False reproduces the FLA (exp-based) numerics bit-exactly and
++        # wu_token_major=True writes w/u in FLA's [B, T, H, *] layout, so the
++        # rest of the FLA chain (chunk_delta_h / chunk_o) is unchanged.
++        from aiter.ops.triton._triton_kernels.gated_delta_net.prefill.fused_cumsum_kkt import (  # noqa: E501
++            fused_chunk_local_cumsum_scaled_dot_kkt_fwd as _ai_cumsum_kkt,
++        )
++        from aiter.ops.triton._triton_kernels.gated_delta_net.prefill.fused_solve_tril_recompute import (  # noqa: E501
++            fused_solve_tril_recompute_w_u as _ai_solve_rw,
++        )
++
++        g_head_major, A = _ai_cumsum_kkt(
++            k=k, beta=beta, g=g, cu_seqlens=cu_seqlens, use_exp2=False
++        )
++        w, u = _ai_solve_rw(
++            A_raw=A,
++            k=k,
++            v=v,
++            beta=beta,
++            g_cumsum=g_head_major,
++            cu_seqlens=cu_seqlens,
++            use_exp2=False,
++            execution_mode="fused",
++            wu_token_major=True,
++        )
++        # The FLA h/o kernels index g token-major with stride H.
++        g = g_head_major.transpose(1, 2).contiguous()
++    else:
++        g = chunk_local_cumsum(
++            g, chunk_size=FLA_CHUNK_SIZE, cu_seqlens=cu_seqlens,
++            chunk_indices=chunk_indices
++        )
++        # obtain WY representation. u is actually the new v.
++        A = chunk_scaled_dot_kkt_fwd(
++            k=k,
++            beta=beta,
++            g=g,
++            cu_seqlens=cu_seqlens,
++            chunk_indices=chunk_indices,
++            output_dtype=torch.float32,
++        )
++        A = solve_tril(
++            A=A, cu_seqlens=cu_seqlens, chunk_indices=chunk_indices,
++            output_dtype=k.dtype
++        )
++        w, u = recompute_w_u_fwd(
++            k=k,
++            v=v,
++            beta=beta,
++            A=A,
++            g_cumsum=g,
++            cu_seqlens=cu_seqlens,
++            chunk_indices=chunk_indices,
++        )
+     h, v_new, final_state = chunk_gated_delta_rule_fwd_h(
+         k=k,
+         w=w,
