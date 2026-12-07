@@ -80,3 +80,4 @@ $HOME/vllm033/bin/python scripts/convert_qwen4_fp8_to_w8a8.py \
 | `bench_qsa_indexer_headstack_200w.py` | head-stack scorer 扫描/正确性（200W，bit-exact） |
 | `bench_qwen4_fused_silu_quant.py` / `verify_qwen4_fused_silu_quant.py` | MoE SiLU+per-token quant 融合微基准/逐位校验 |
 | `ab17_bench.py` | elementwise 融合 A/B 驱动 |
+| `verify_qwen4_hc_gate_ulp.py` / `inspect_qwen4_hc_gate_diff.py` | hc gate 的 ulp 校验 / 差异检查 |

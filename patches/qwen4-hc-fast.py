@@ -11,9 +11,26 @@ from vllm.triton_utils import tl, triton
 from vllm.utils.torch_utils import direct_register_custom_op
 
 
+_HC_FAST_LOGGED = False
+
+
 def _hc_fast_enabled() -> bool:
     """Grouped-stream HC variants for prefill; ``QWEN4_HC_FAST=0`` disables."""
-    return os.environ.get("QWEN4_HC_FAST", "0") != "0"
+    global _HC_FAST_LOGGED
+    enabled = (
+        os.environ.get("QWEN4_HC_FAST", "0") != "0"
+        or os.environ.get("VLLM_QWEN4_HC_FAST", "0") != "0"
+    )
+    if enabled and not _HC_FAST_LOGGED:
+        _HC_FAST_LOGGED = True
+        import logging
+
+        logging.getLogger(__name__).info(
+            "Qwen4 HC fast path active: QWEN4_HC_FAST=%s VLLM_QWEN4_HC_FAST=%s",
+            os.environ.get("QWEN4_HC_FAST"),
+            os.environ.get("VLLM_QWEN4_HC_FAST"),
+        )
+    return enabled
 
 
 @triton.jit

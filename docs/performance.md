@@ -227,6 +227,12 @@ fused_moe 输出逐位相等），按 256K 目标指标采纳；676 entry 后续
 **`BM32/BN128/w4`**（该 tail shape 快 8.8%，E2E ≈0.1%）。decode 81–91
 （8-token 短序列噪声）；
 与 160W 全量（5,981 / 5,295）相比约 +24% / +31%。
+
+**hc-fast + actquant 打包（2026-12-07）**：`QWEN4_HC_FAST=1` +
+`VLLM_QWEN4_FUSED_MOE_ACTQUANT=1`（combine / actquant 逐位相等，gate_mix
+604/15M 元素 ≤1 ulp）。同场 200W：32K **+1.59%**（7,371→7,489）、
+256K **+1.40%**（6,918→**7,015**），TTFT 37.0s；已设为启动脚本默认。
+单独项都 <1%，打包后过线，说明小项可以叠加。
 TunableOp CSV 是 160W 下调的，200W 重调是后续候选。详见
 [results/2026-12-07-qwen4-200w-baseline.md](../results/2026-12-07-qwen4-200w-baseline.md)。
 

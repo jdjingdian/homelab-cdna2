@@ -1,0 +1,27 @@
+# Experiment #18: start script defaults FAST=1, ACTQUANT=1 (+ VLLM_QWEN4_HC_FAST alias).
+
+--- /home/magicdian/start-qwen4-160w.sh.bak.20261207-elemfuse18	2026-12-07 09:36:46.288000000 +0000
++++ /home/magicdian/start-qwen4-160w.sh	2026-12-07 09:47:14.691000000 +0000
+@@ -1,12 +1,12 @@
+ #!/bin/bash
+ # usage: FAST=0|1 PROF=0|1 start-qwen4-160w.sh  (RAISE: 1 to launch *not* background)
+-FAST=${FAST:-0}
++FAST=${FAST:-1}
+ PROF=${PROF:-0}
+ UNION_BUILD=${UNION_BUILD:-1}
+ GDN_TUNE=${GDN_TUNE:-0}
+ GDN_AITER_PREP=${GDN_AITER_PREP:-0}
+ GDN_AITER_AUTOTUNE=${GDN_AITER_AUTOTUNE:-0}
+-ACTQUANT=${ACTQUANT:-0}
++ACTQUANT=${ACTQUANT:-1}
+ LOGF=${LOGF:-/tmp/qwen4-1m-final.log}
+ cd /home/magicdian/vllm033 || exit 1
+ export ROCM_PATH=/opt/rocm HIP_PATH=/opt/rocm \
+@@ -18,6 +18,7 @@
+   PYTORCH_TUNABLEOP_FILENAME=/home/magicdian/tunableop_rocm.csv \
+   HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
+   QWEN4_HC_FAST=$FAST \
++  VLLM_QWEN4_HC_FAST=$FAST \
+   VLLM_GDN_TUNE=$GDN_TUNE \
+   VLLM_GDN_AITER_PREP=$GDN_AITER_PREP \
+   GATED_DELTA_RULE_TRITON_AUTOTUNE=$GDN_AITER_AUTOTUNE \
