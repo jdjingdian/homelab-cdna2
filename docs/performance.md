@@ -202,6 +202,15 @@ torch 默认已经走 hipBLASLt；`TORCH_BLAS_PREFER_HIPBLASLT=1` 是空操作�
   baseline 逐字一致。
 - CSV 副本：`scripts/tunableop-MI210-gfx90a-rocm7.2.4.csv`。
 
+## union build 内核化（2026-12-07）
+
+`_build_union` 从 torch 多算子（sort/diff/cumsum/scatter）换成单 launch
+Triton（`tl.sort` + key 编码），`u4/mt/lengths` 与 torch 版**逐字节相等**；
+build 2.345→**0.275ms**（8.5×，nt=3696）。160W 同场：32K **+2.15%**、
+256K **+2.66%**（5,158→5,295）；最终 32K 复测 **6,040–6,082**。
+`VLLM_QSA_UNION_BUILD=1`（代码默认 0，启动脚本开）。首次请求多一次 Triton
+JIT；block<2^18（1M）且 cap 为 2 的幂，超出自动回落 torch。
+
 ## 短上下文
 
 8K 上下文的 64 token 请求在 1.6 s 内完成，端到端约 40 tok/s。这个数字包含 prefill 和首个 decode 的调度开销，不是纯 decode 吞吐。

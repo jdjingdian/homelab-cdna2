@@ -1,0 +1,137 @@
+--- /tmp/qsa_union_orig.py	2026-12-07 10:35:59.484260863 +0800
++++ qsa_union.py	2026-12-07 10:37:53.824829949 +0800
+@@ -176,7 +176,117 @@
+     )
+ 
+ 
+-def _build_union(blocks: torch.Tensor, r: int):
++@triton.jit
++def _build_union_kernel(
++    blocks_ptr,
++    u4_ptr,
++    mt_ptr,
++    cnt_ptr,
++    nt,
++    CAP: tl.constexpr,
++    NB: tl.constexpr,
++    R: tl.constexpr,
++    Q: tl.constexpr,
++    SPILL: tl.constexpr,
++) -> None:
++    """One program per tile: sort + dedupe 1024 int32 block ids.
++
++    ``key = (value + 1) * CAP + slot`` fits int32 for a 1M context (value < 2**18)
++    and makes the sort yield the permutation for free.  -1 padding encodes to
++    ``key == slot`` so it sorts first and is dropped exactly like torch does.
++    """
++    tile = tl.program_id(0)
++    offs = tl.arange(0, CAP)
++    vals = tl.load(blocks_ptr + tile * CAP + offs)
++
++    skey = tl.sort((vals + 1) * CAP + offs)
++    val = skey // CAP - 1
++    src = skey - (val + 1) * CAP  # == skey % CAP
++
++    prev = tl.gather(val, tl.maximum(offs - 1, 0), 0)
++    prev = tl.where(offs == 0, -1, prev)
++    valid = val != prev  # first occurrence of each run
++    pos = tl.cumsum(valid.to(tl.int32), axis=0) - 1
++    total = tl.sum(valid.to(tl.int32), axis=0)
++
++    q = tl.arange(0, Q)
++    base = tile * (Q * CAP)
++    tl.store(cnt_ptr + tile, total * Q)
++    # Unused tail: torch leaves u == -1, so u4 == -4,-3,-2,-1 there.
++    pad = (-1) * Q + q
++    tl.store(
++        u4_ptr + base + offs[:, None] * Q + q[None, :],
++        tl.broadcast_to(pad[None, :], (CAP, Q)),
++        mask=tl.broadcast_to((offs >= total)[:, None], (CAP, Q)),
++    )
++    tl.store(
++        u4_ptr + base + pos[:, None] * Q + q[None, :],
++        val[:, None] * Q + q[None, :],
++        mask=tl.broadcast_to(valid[:, None], (CAP, Q)),
++    )
++
++    # Membership: every lane with a real value (duplicates included) marks its
++    # source row at the rank of its value.  ``mt`` is pre-zeroed by the caller.
++    row = src // NB
++    one = tl.full((CAP, Q), 1, tl.int8)
++    tl.store(
++        mt_ptr
++        + tile * (R * Q * CAP)
++        + row[:, None] * (Q * CAP)
++        + pos[:, None] * Q
++        + q[None, :],
++        one,
++        mask=tl.broadcast_to((val >= 0)[:, None], (CAP, Q)),
++    )
++
++    if SPILL:
++        # torch quirk: pos == -1 (only from -1 padding) writes one slot before
++        # its own segment; tile 0 row 0 wraps to the last byte of the tensor.
++        # Never read by the attention kernel, reproduced so bytes match.
++        neg = val == -1
++        onev = tl.full((Q,), 1, tl.int8)
++        for rr in tl.static_range(0, R):
++            if tl.sum((neg & (row == rr)).to(tl.int32), axis=0) > 0:
++                f = (tile * R + rr) * CAP - 1
++                if rr == 0:
++                    f = tl.where(tile == 0, nt * (R * CAP) - 1, f)
++                tl.store(mt_ptr + f * Q + q, onev)
++
++
++def _build_union_triton(blocks: torch.Tensor, r: int, num_warps: int = 4,
++                        spill: bool = True):
++    """Single-launch build (bit-exact with ``_build_union_torch``)."""
++    t, nb = blocks.shape
++    nt = t // r
++    cap = r * nb
++    if nt == 0:
++        dev = blocks.device
++        return (
++            torch.empty((0, cap * 4), dtype=torch.int32, device=dev),
++            torch.empty((0, r, cap * 4), dtype=torch.int8, device=dev),
++            torch.empty((0,), dtype=torch.int32, device=dev),
++        )
++    u4 = torch.empty((nt, cap * 4), dtype=torch.int32, device=blocks.device)
++    mt = torch.zeros((nt, r, cap * 4), dtype=torch.int8, device=blocks.device)
++    cnt = torch.empty((nt,), dtype=torch.int32, device=blocks.device)
++    _build_union_kernel[(nt,)](
++        blocks,
++        u4,
++        mt,
++        cnt,
++        nt,
++        CAP=cap,
++        NB=nb,
++        R=r,
++        Q=4,
++        SPILL=1 if spill else 0,
++        num_warps=num_warps,
++        num_stages=1,
++    )
++    return u4, mt, cnt
++
++
++def _build_union_torch(blocks: torch.Tensor, r: int):
+     """Block ids [T, NB] -> per-tile token union + membership (GPU only)."""
+     t, nb = blocks.shape
+     nt = t // r
+@@ -208,6 +318,15 @@
+     return u4, mt, counts * 4
+ 
+ 
++def _build_union(blocks: torch.Tensor, r: int):
++    """Dispatch: ``VLLM_QSA_UNION_BUILD=1`` -> one-launch Triton kernel."""
++    if os.environ.get("VLLM_QSA_UNION_BUILD", "0") == "1":
++        cap = r * blocks.shape[1]
++        if blocks.is_cuda and (cap & (cap - 1)) == 0 and blocks.dtype == torch.int32:
++            return _build_union_triton(blocks, r)
++    return _build_union_torch(blocks, r)
++
++
+ _STAGE_LOGS = 0
+ _DEBUG_PRINTED = False
+ 
