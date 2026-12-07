@@ -171,8 +171,9 @@ indexer-only 的旧 BN64 值是 32K 5,191 / 256K 3,687；BN128 后未单独复�
 
 160W 下 indexer 修复后的剩余瓶颈：dense BF16 GEMM 25.3%、union 18.3%、
 MoE 17.0%、indexer GEMM 15.8%、GDN 6.7%、hyperconnection 4.3%、
-top-k 3.6%。8K 在 160W 下需要 +73%，近期不现实；200W 下做到 8K 有机会，
-但需要 indexer K 连续化、union split-K、MoE grouped GEMM 等多项同时兑现。
+top-k 3.6%。后续已兑现：indexer BN128（scorer 2.4–2.8×）、MoE 专用 tile
+（+1.6%）、TunableOp（+4.0~5.1%）；union 重调、chunk 12288/16384 无收益。
+8K 在 160W 下仍不现实。
 详见 [results/2026-12-07-qwen4-160w-profile-and-levers.md](../results/2026-12-07-qwen4-160w-profile-and-levers.md)。
 
 ## chunk 16384 / 12288（2026-12-07，160W，无收益）
@@ -187,6 +188,19 @@ top-k 3.6%。8K 在 160W 下需要 +73%，近期不现实；200W 下做到 8K �
 8192 entry，比 128/256 tile 慢 9.5%；新增 `16384`/`12288` 两条 key（M128/BN256/
 BK128/G1/w8/s2，与 7392 同 tile，M=16384 kernel +5.9%），但端到端未兑现。
 详见 [results/2026-12-07-qwen4-chunk16384.md](../results/2026-12-07-qwen4-chunk16384.md)。
+
+## TunableOp dense GEMM（2026-12-07）
+
+torch 默认已经走 hipBLASLt；`TORCH_BLAS_PREFER_HIPBLASLT=1` 是空操作，
+强制纯 rocBLAS 反而 −1.5%。用 `PYTORCH_TUNABLEOP_ENABLED=1` + 预生成 CSV +
+`TUNING=0` 逐 shape 选库，160W 同场温度对齐：32K **+4.0%**、256K **+5.1%**
+（4,835–4,840 → **5,084**）。
+
+- CSV 有 torch/ROCm/hipBLASLt/gfx90a 版本锁；升级后自动回落 baseline，需重调。
+- 生产绝不能开 `TUNING=1`（首请求 813s，换 prompt 长度再 +128s）。
+- 数值等价（fp32 maxabs 0.5，约 1 bf16 ulp），4K/32K greedy smoke 与
+  baseline 逐字一致。
+- CSV 副本：`scripts/tunableop-MI210-gfx90a-rocm7.2.4.csv`。
 
 ## 短上下文
 

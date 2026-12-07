@@ -19,6 +19,15 @@ export VLLM_ROCM_USE_AITER="${VLLM_ROCM_USE_AITER:-0}"
 export VLLM_ENGINE_READY_TIMEOUT_S="${VLLM_ENGINE_READY_TIMEOUT_S:-1800}"
 export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
 export TRANSFORMERS_OFFLINE="${TRANSFORMERS_OFFLINE:-1}"
+# Optimized Qwen4 deployment (2026-12-07): MoE tuned JSON, QSA indexer GEMM,
+# tile-union, and the TunableOp CSV. Copy the repo CSV to
+# "$HOME/tunableop_rocm0.csv" first; a version mismatch falls back to baseline.
+export VLLM_TUNED_CONFIG_FOLDER="${VLLM_TUNED_CONFIG_FOLDER:-$HOME/moe-tuned}"
+export VLLM_QSA_INDEXER_GEMM="${VLLM_QSA_INDEXER_GEMM:-1}"
+export VLLM_QSA_UNION="${VLLM_QSA_UNION:-1}"
+export PYTORCH_TUNABLEOP_ENABLED="${PYTORCH_TUNABLEOP_ENABLED:-1}"
+export PYTORCH_TUNABLEOP_TUNING="${PYTORCH_TUNABLEOP_TUNING:-0}"
+export PYTORCH_TUNABLEOP_FILENAME="${PYTORCH_TUNABLEOP_FILENAME:-$HOME/tunableop_rocm0.csv}"
 
 if [[ -z "${LD_LIBRARY_PATH:-}" ]]; then
   export LD_LIBRARY_PATH="${HOME}/vllm033/lib:/opt/rocm/lib:/opt/rocm/lib64"
