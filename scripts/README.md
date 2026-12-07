@@ -19,6 +19,10 @@
 | `prof_qsa_indexer_one_layer.py` | 单层 indexer scorer/top-k profile |
 | `bench_qsa_union_lowoverlap.py` | union vs per-row 在不同重叠度下的交叉点扫描 |
 | `bench_qsa_lowoverlap_perrow_tune.py` | per-row split-K 配置扫描（低重叠对照） |
+| `bench_moe_int8_persistent_splitk.py` | MoE persistent / split-K 原型（均判负） |
+| `bench_moe_int8_real_routing_200w_sweep.py` | 200W 真实路由 MoE tile 扫描 |
+| `prof_moe_real_routing_200w.py` | 200W MoE profiler / padding / wave 分析 |
+| `bench_moe_int8_tail_shapes.py` | MoE tail shape（M=676 等）扫描 |
 | `bench_qsa_sparse_triton.py` | QSA sparse attention 微基准；扫 BM/BN/warps/stages（需停服务） |
 | `bench_qsa_tile_union.py` | QSA tile-union 原型；对比 per-row kernel，验证正确性并测加速 |
 | `bench_qsa_tile_union_real.py` | 用 /tmp/qsa_l3.pt 的真实 top-k 索引测 token 级 union |
