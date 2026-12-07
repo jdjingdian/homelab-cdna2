@@ -250,6 +250,18 @@ Profile 瓶颈：bf16 skinny GEMV **42%**、MoE 25%、QSA 10%、HC 11%、GDN 7.6
 1 行 kernel 的延迟/固定开销为主（权重 roofline ~2ms vs 实际 ~11.9ms/step）。
 **无 MTP 下 150 tok/s 不可达，需要 MTP/DFlash2。**
 
+160W 夜间：严格 1 ulp 下 Triton GEMV 只剩 3 个小 shape，A/B **+0.39%**
+→ 不采纳；HC decode 无更快变体；160W decode **~80 tok/s**。
+
+投机路线（2026-12-07 评估）：
+- **DFlash2 不可接**：vLLM 0.33 只有 Qwen3 的 `DFlash2DraftModel`；Qwen4 无
+  target hidden-state taps；draft 是独立 checkpoint；SGLang 0.5.x 无 Qwen4。
+- **MTP 可行**：vLLM 0.33 已注册 `Qwen4ExpMTP`，checkpoint 含 `mtp.*` 权重；
+  上次失败点是 `index_share_for_mtp_iteration` + `draft_lm_head_quantization=fp8`。
+- **carryover**：prefill 100%；decode 通用（TunableOp 需补 M=D+1、HC/actquant/
+  PLE/布局）可用；**M=1 专用全部失效**（Triton GEMV、MoE `"1"` tile、QSA
+  1-row、indexer 1-row/top-k），需按 verify 的 M=D+1 重调。
+
 ## 短上下文
 
 8K 上下文的 64 token 请求在 1.6 s 内完成，端到端约 40 tok/s。这个数字包含 prefill 和首个 decode 的调度开销，不是纯 decode 吞吐。
