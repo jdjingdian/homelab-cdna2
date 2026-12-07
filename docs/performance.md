@@ -211,6 +211,21 @@ build 2.345→**0.275ms**（8.5×，nt=3696）。160W 同场：32K **+2.15%**、
 `VLLM_QSA_UNION_BUILD=1`（代码默认 0，启动脚本开）。首次请求多一次 Triton
 JIT；block<2^18（1M）且 cap 为 2 的幂，超出自动回落 torch。
 
+## 200W 白天档（2026-12-07）
+
+power cap 200W；全量配置（Triton union build + BN128 + MoE tuned +
+TunableOp CSV）：
+
+| 场景 | 200W |
+|---|---:|
+| 32K 冷 | 7,089 |
+| 32K 热 | **7,311** |
+| 256K median | **6,835**（6,820 / 6,850；TTFT 37.9s） |
+
+decode 88–91；与 160W 全量（5,981 / 5,295）相比约 +21% / +29%。
+TunableOp CSV 是 160W 下调的，200W 重调是后续候选。详见
+[results/2026-12-07-qwen4-200w-baseline.md](../results/2026-12-07-qwen4-200w-baseline.md)。
+
 ## 短上下文
 
 8K 上下文的 64 token 请求在 1.6 s 内完成，端到端约 40 tok/s。这个数字包含 prefill 和首个 decode 的调度开销，不是纯 decode 吞吐。
