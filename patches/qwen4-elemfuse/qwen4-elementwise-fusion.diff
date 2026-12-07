@@ -1,0 +1,225 @@
+# Experiment #17: fused silu_and_mul + per-token int8 quant (env VLLM_QWEN4_FUSED_MOE_ACTQUANT, default 0)
+# Files: vllm/model_executor/layers/{quantization/utils/int8_utils.py,fused_moe/fused_moe.py,fused_moe/experts/triton_moe.py}
+
+--- quantization/utils/int8_utils.py.bak.20261207-elemfuse	2026-12-07 08:54:35.547000000 +0000
++++ quantization/utils/int8_utils.py	2026-12-07 09:20:56.296000000 +0000
+@@ -3,6 +3,7 @@
+ 
+ # Adapted from https://github.com/sgl-project/sglang/blob/4cb53ecd0cffceb6dee5c011a58f65997a86f151/python/sglang/srt/layers/quantization/int8_kernel.py
+ import logging
++import os
+ 
+ import torch
+ 
+@@ -195,3 +196,92 @@
+     )
+ 
+     return x_q, x_s
++
++
++# --- Qwen4 experiment #17: fused SiLU-and-mul + per-token int8 quant ---
++# Numerically identical to:
++#     y = silu_and_mul(x)              # bf16
++#     yq, s = per_token_quant_int8(y)
++# vLLM's act_and_mul kernel computes SiLU in fp32, rounds the SiLU result to
++# the IO dtype, then multiplies by the second half in fp32 and rounds again;
++# this kernel reproduces that rounding so yq / s are bit-identical.
++@triton.jit
++def _silu_and_mul_per_token_quant_int8_kernel(
++    x_ptr,
++    xq_ptr,
++    scale_ptr,
++    D,
++    BLOCK: tl.constexpr,
++):
++    row = tl.program_id(0).to(tl.int64)
++    cols = tl.arange(0, BLOCK)
++    mask = cols < D
++    base = x_ptr + row * (2 * D)
++
++    x1 = tl.load(base + cols, mask=mask, other=0.0).to(tl.float32)
++    x2 = tl.load(base + D + cols, mask=mask, other=0.0).to(tl.float32)
++    act = (x1 / (1.0 + tl.exp(-x1))).to(tl.bfloat16).to(tl.float32)
++    y = (act * x2).to(tl.bfloat16).to(tl.float32)
++
++    absmax = tl.maximum(tl.max(tl.abs(y)), 1e-10)
++    scale = absmax / 127
++    yq = round_int8(y * (127.0 / absmax))
++
++    tl.store(xq_ptr + row * D + cols, yq, mask=mask)
++    tl.store(scale_ptr + row, scale)
++
++
++_FUSED_ACTQUANT_LOGGED = False
++_FUSED_ACTQUANT_CHECKS = 0
++
++
++def silu_and_mul_per_token_quant_int8(x):
++    """Fuse SwiGLU (silu_and_mul) with dynamic per-token int8 quantization.
++
++    Bit-identical to calling ``torch.ops._C.silu_and_mul`` followed by
++    ``per_token_quant_int8`` on its bf16 output.
++    """
++    global _FUSED_ACTQUANT_LOGGED
++    assert x.dim() == 2, f"expected 2D input, got {tuple(x.shape)}"
++    assert x.dtype == torch.bfloat16, f"expected bf16 input, got {x.dtype}"
++    assert x.is_contiguous(), "input must be contiguous"
++    rows, n2 = x.shape
++    assert n2 % 2 == 0, f"N={n2} must be even"
++    d = n2 // 2
++    xq = torch.empty((rows, d), device=x.device, dtype=torch.int8)
++    scales = torch.empty((rows, 1), device=x.device, dtype=torch.float32)
++    BLOCK = triton.next_power_of_2(d)
++    num_warps = max(1, min(BLOCK // 512, 4))
++    _silu_and_mul_per_token_quant_int8_kernel[(rows,)](
++        x,
++        xq,
++        scales,
++        d,
++        BLOCK=BLOCK,
++        num_warps=num_warps,
++        num_stages=1,
++    )
++    if not _FUSED_ACTQUANT_LOGGED:
++        _FUSED_ACTQUANT_LOGGED = True
++        logger.info(
++            "Qwen4 fused silu_and_mul+int8-quant active: shape=%s d=%d warps=%d",
++            tuple(x.shape),
++            d,
++            num_warps,
++        )
++    global _FUSED_ACTQUANT_CHECKS
++    if (
++        _FUSED_ACTQUANT_CHECKS < 3
++        and os.environ.get("VLLM_QWEN4_FUSED_MOE_ACTQUANT_CHECK", "0") == "1"
++    ):
++        _FUSED_ACTQUANT_CHECKS += 1
++        y_ref = torch.empty((rows, d), dtype=x.dtype, device=x.device)
++        torch.ops._C.silu_and_mul(y_ref, x)
++        rq, rs = per_token_quant_int8(y_ref)
++        maxdq = int((rq.to(torch.int16) - xq.to(torch.int16)).abs().max())
++        maxds = float((rs - scales).abs().max())
++        logger.info(
++            "FUSED-CHECK rows=%d d=%d int8_maxdiff=%d scale_maxdiff=%g",
++            rows, d, maxdq, maxds,
++        )
++    return xq, scales
+--- fused_moe/fused_moe.py.bak.20261207-elemfuse	2026-12-07 08:54:35.549000000 +0000
++++ fused_moe/fused_moe.py	2026-12-07 08:55:08.390000000 +0000
+@@ -10,6 +10,9 @@
+ import torch
+ 
+ import vllm.envs as envs
++from vllm.model_executor.layers.quantization.utils.int8_utils import (
++    silu_and_mul_per_token_quant_int8,
++)
+ import vllm.model_executor.layers.fused_moe.modular_kernel as mk
+ from vllm import _custom_ops as ops
+ from vllm.logger import init_logger
+@@ -1886,17 +1889,31 @@
+         B_bias=w1_bias,
+     )
+ 
+-    apply_moe_activation(
+-        activation_enum, intermediate_cache2, intermediate_cache1.view(-1, N)
+-    )
++    if (
++        os.environ.get("VLLM_QWEN4_FUSED_MOE_ACTQUANT", "0") == "1"
++        and activation_enum == MoEActivation.SILU
++        and quant_dtype == torch.int8
++        and per_channel_quant
++        and block_shape is None
++        and a2_scale is None
++        and intermediate_cache1.dtype == torch.bfloat16
++        and intermediate_cache1.is_contiguous()
++    ):
++        qintermediate_cache2, a2q_scale = silu_and_mul_per_token_quant_int8(
++            intermediate_cache1.view(-1, N)
++        )
++    else:
++        apply_moe_activation(
++            activation_enum, intermediate_cache2, intermediate_cache1.view(-1, N)
++        )
+ 
+-    qintermediate_cache2, a2q_scale = moe_kernel_quantize_input(
+-        A=intermediate_cache2,
+-        A_scale=a2_scale,
+-        quant_dtype=quant_dtype,
+-        per_act_token_quant=per_channel_quant,
+-        block_shape=block_shape,
+-    )
++        qintermediate_cache2, a2q_scale = moe_kernel_quantize_input(
++            A=intermediate_cache2,
++            A_scale=a2_scale,
++            quant_dtype=quant_dtype,
++            per_act_token_quant=per_channel_quant,
++            block_shape=block_shape,
++        )
+ 
+     if expert_map is not None:
+         intermediate_cache3.zero_()
+--- fused_moe/experts/triton_moe.py.bak.20261207-elemfuse	2026-12-07 08:54:35.550000000 +0000
++++ fused_moe/experts/triton_moe.py	2026-12-07 08:55:08.389000000 +0000
+@@ -40,6 +40,11 @@
+ from vllm.model_executor.layers.quantization.utils.fp8_utils import (
+     is_deep_gemm_e8m0_used,
+ )
++import os
++
++from vllm.model_executor.layers.quantization.utils.int8_utils import (
++    silu_and_mul_per_token_quant_int8,
++)
+ from vllm.model_executor.layers.quantization.utils.quant_utils import (
+     FP8_DTYPE,
+     QuantKey,
+@@ -535,6 +540,22 @@
+                 group_size=128,
+                 quant_dtype=current_platform.fp8_dtype(),
+             )
++        elif (
++            os.environ.get("VLLM_QWEN4_FUSED_MOE_ACTQUANT", "0") == "1"
++            and activation == MoEActivation.SILU
++            and self.activation_config.clamp_limit is None
++            and self.quant_config.use_int8_w8a8
++            and self.per_act_token_quant
++            and self.block_shape is None
++            and a2_scale is None
++            and not self.quantization_emulation
++            and intermediate_cache1.dtype == torch.bfloat16
++            and intermediate_cache1.is_contiguous()
++            and lora_context is None
++        ):
++            qintermediate_cache2, a2q_scale = silu_and_mul_per_token_quant_int8(
++                intermediate_cache1.view(-1, N)
++            )
+         else:
+             self.activation(
+                 activation, intermediate_cache2, intermediate_cache1.view(-1, N)
+
+# start-qwen4-160w.sh (adds ACTQUANT var, default 0)
+--- /home/magicdian/start-qwen4-160w.sh.bak.20261207-elemfuse	2026-12-07 08:54:35.552000000 +0000
++++ /home/magicdian/start-qwen4-160w.sh	2026-12-07 09:08:43.820000000 +0000
+@@ -6,6 +6,7 @@
+ GDN_TUNE=${GDN_TUNE:-0}
+ GDN_AITER_PREP=${GDN_AITER_PREP:-0}
+ GDN_AITER_AUTOTUNE=${GDN_AITER_AUTOTUNE:-0}
++ACTQUANT=${ACTQUANT:-0}
+ LOGF=${LOGF:-/tmp/qwen4-1m-final.log}
+ cd /home/magicdian/vllm033 || exit 1
+ export ROCM_PATH=/opt/rocm HIP_PATH=/opt/rocm \
+@@ -19,12 +20,13 @@
+   QWEN4_HC_FAST=$FAST \
+   VLLM_GDN_TUNE=$GDN_TUNE \
+   VLLM_GDN_AITER_PREP=$GDN_AITER_PREP \
+-  GATED_DELTA_RULE_TRITON_AUTOTUNE=$GDN_AITER_AUTOTUNE
++  GATED_DELTA_RULE_TRITON_AUTOTUNE=$GDN_AITER_AUTOTUNE \
++  VLLM_QWEN4_FUSED_MOE_ACTQUANT=$ACTQUANT
+ EXTRA=""
+ if [ "$PROF" = "1" ]; then
+   EXTRA="--profiler-config {\"profiler\":\"torch\",\"torch_profiler_dir\":\"/tmp/vllm-prof17\",\"torch_profiler_with_stack\":false}"
+ fi
+-echo "FAST=$FAST PROF=$PROF UNION_BUILD=$UNION_BUILD GDN_TUNE=$GDN_TUNE GDN_AITER_PREP=$GDN_AITER_PREP GDN_AITER_AUTOTUNE=$GDN_AITER_AUTOTUNE LOG=$LOGF"
++echo "FAST=$FAST PROF=$PROF UNION_BUILD=$UNION_BUILD GDN_TUNE=$GDN_TUNE GDN_AITER_PREP=$GDN_AITER_PREP GDN_AITER_AUTOTUNE=$GDN_AITER_AUTOTUNE ACTQUANT=$ACTQUANT LOG=$LOGF"
+ setsid nohup ./bin/vllm serve /home/magicdian/qwen4-w8a8-exp \
+   --served-model-name Qwen4-35B-A3B --host 0.0.0.0 --port 8000 \
+   --trust-remote-code --language-model-only \
