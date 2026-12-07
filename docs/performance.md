@@ -266,24 +266,29 @@ Profile 瓶颈：bf16 skinny GEMV **42%**、MoE 25%、QSA 10%、HC 11%、GDN 7.6
 
 ```bash
 --speculative-config '{"method":"mtp","num_speculative_tokens":1}'
---max-model-len 1048576 --gpu-memory-utilization 0.99   # KV 1,068,380（1.02×）
+--max-model-len 1048576 --gpu-memory-utilization 0.985   # KV 1,068,380（1.02×）
 # 0.95 util 下 MTP 只能 917,504（KV 964,315）
 ```
 
 | 指标 | 非投机 | MTP N=1 |
 |---|---:|---:|
 | decode（2K/128 greedy） | 80.14 | **95.07（+18.6%）** |
+| + M=2 MoE tile | — | **96.45（+20.4%）** |
 | accept rate（自然 prompt） | — | **82.9%** |
 | 32K prefill | 6,094 | 5,814（**−4.6%**） |
 
 - 无损：固定 prompt greedy 64 token 与非投机逐 token 相同；仅在一个完全平局
   （margin=0）处可翻转，属 near-tie。
 - N=2 / N=3 更差（64.57 / 76.85），只上 N=1。
+- M=2 verify：MoE `"2"` `BM16/BN32/BK256/G8/w2/s2/kp2`（74.41→64.12µs，
+  bit-equal，1.16×）；QSA/indexer M=2 无有效收益；TunableOp M=2 不适用
+  （M≤5 走 wvSplitK）。
+- util：0.95→917K；**0.985→1M（KV 1,068,380，0 OOM）**；0.99→1M
+  （KV 1,082,972，首请求一次可恢复 OOM）；0.98 外推 <1M。
 - 旧失败根因是 `draft_lm_head_quantization=fp8`（gfx90a 无 FP8 ScaledMM），
   去掉即可；`index_share_for_mtp_iteration` 不设。
 - **代价**：32K prefill **−4.6%**（draft 对整块 prefill token 跑一遍，固有
-  开销）。0.95 util 下 MTP 只能 917K；**0.985 util 下 1M 可用**
-  （KV 1,068,380，余量 <1%，需压测）。
+  开销；draft 有自己的 QSA KV，不能安全跳过前序 token）。
 
 ## 短上下文
 

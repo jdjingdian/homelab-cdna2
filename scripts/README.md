@@ -86,3 +86,4 @@ $HOME/vllm033/bin/python scripts/convert_qwen4_fp8_to_w8a8.py \
 | `bench_qwen4_decode.py` | 2K/128 greedy decode A/B（tok/s） |
 | `verify_triton_gemv_exact_ulp.py` | decode GEMV 的 500-seed 整数 ULP 校验 |
 | `bench_qwen4_mtp_lossless.py` / `accept_probe.py` | MTP vs 非投机无损对比 / accept rate 探测 |
+| `bench_moe_int8_m2.py` / `bench_qsa_sparse_m2.py` | MTP verify M=2 的 MoE/QSA 微基准 |
