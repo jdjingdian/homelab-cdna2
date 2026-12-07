@@ -1,0 +1,23 @@
+--- /tmp/utils_orig.py	2026-12-07 12:43:27.939000000 +0000
++++ /home/magicdian/vllm033/lib/python3.12/site-packages/vllm/model_executor/layers/utils.py	2026-12-07 12:08:38.713000000 +0000
+@@ -366,6 +366,20 @@
+     m = weight.shape[0]
+     k = weight.shape[1]
+ 
++    # Qwen4: Triton M=1 GEMV for tabulated decode shapes (bf16, no bias).
++    if (
++        n == 1
++        and bias is None
++        and x.dtype == torch.bfloat16
++        and weight.is_contiguous()
++        and envs.VLLM_ROCM_USE_SKINNY_GEMM
++    ):
++        from vllm.model_executor.layers import qwen4_triton_gemv as _q4gemv
++
++        if _q4gemv.decode_gemv_enabled():
++            _q4out = _q4gemv.maybe_decode_gemv(x, weight)
++            if _q4out is not None:
++                return _q4out
+ 
+     cu_count = num_compute_units()
+ 
