@@ -2,28 +2,32 @@
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![GPU](https://img.shields.io/badge/GPU-AMD%20Instinct%20MI210-red)](https://www.amd.com/en/products/accelerators/instinct/mi200/mi210.html)
-[![ROCm](https://img.shields.io/badge/ROCm-7.2.4-ee0000)](https://rocm.docs.amd.com)
+[![ROCm](https://img.shields.io/badge/ROCm-7.2.4%20%7C%2010.2.0-ee0000)](https://rocm.docs.amd.com)
+[![SGLang](https://img.shields.io/badge/SGLang-ROCm%2010.2%20%2B%20DFlash2-00b894)](patches/sglang-rocm102/)
 [![vLLM](https://img.shields.io/badge/vLLM-0.33.0rc1-4b8bbe)](https://github.com/vllm-project/vllm)
 [![Python](https://img.shields.io/badge/Python-3.12-3776ab)](https://www.python.org)
-[![Status](https://img.shields.io/badge/status-256K%20verified-brightgreen)](docs/performance.md)
+[![Status](https://img.shields.io/badge/status-1M%20%2B%20DFlash2%20verified-brightgreen)](docs/performance.md)
 [![Stars](https://img.shields.io/github/stars/jdjingdian/homelab-cdna2?style=social)](https://github.com/jdjingdian/homelab-cdna2/stargazers)
 
-在单张 AMD Instinct MI210（CDNA2 / `gfx90a`，64GB HBM）上运行 Qwen4-35B-A3B 的可复现记录。主路径是 vLLM 0.33（ROCm 7.2.4）+ W8A8 int8 experts + FP8 PLE pinned-host；llama.cpp GGUF 作为回退。仓库包含环境安装、模型转换、启动配置、基准脚本和实测数据。
+在单张 AMD Instinct MI210（CDNA2 / `gfx90a`，64GB HBM）上运行 Qwen4-35B-A3B 的可复现记录。当前已完整打通两条推理栈：**SGLang（ROCm 10.2.0 / PyTorch 2.14 / Triton 3.9，禁用 AITER）** 与 **vLLM 0.33（ROCm 7.2.4）**，支持无损 **W8A8 INT8** 与混合精度 **`MoE4-Dense8`（Routed INT4-G128 + Dense INT8）** + FP8 PLE pinned-host；llama.cpp GGUF 作为回退。
 
-项目当前验证到 256K 单流推理和 1M KV 容量。目标是在单流、无 MTP 下把 256K prefill 推到 5,000 tok/s、decode 推到 150 tok/s；当前瓶颈是 `max_model_len=1M` 让 QSA 在 256K/32K 走慢路径（256K prefill 2,542 → 1,218），见 [docs/roadmap.md](docs/roadmap.md)。
+**2026-12-08 里程碑（200W 主口径，单卡 64 GiB HBM2e，原生 BF16 KV）**：
+- **非投机单流 Decode**：SGLang 无损 W8A8 + 单卡零排序 Mega MoE INT8 达 **105.5（4K）/ 104.5（32K）/ 91.7–96.5（256K）tok/s**；混合量化 **`local-Qwen4-35B-A3B-MoE4-Dense8`**（权重仅 **20.81 GiB**，省 15.73 GiB）达 **119.6（4K）/ 118.2（32K）/ 103.9–106.6（256K）tok/s**（10/10 + 250K NIAH 全过）。
+- **256K Prefill**：SGLang W8A8 达 **6,956–7,026 tok/s**（32K **7,818 tok/s**；300W 满扇实测 32K 9,866 / 256K 8,770，但 HBM 40s 触 92°C，确认 **200W 为长期甜蜜点**）。
+- **`gfx90a` DFlash2（`block_size=8`）全量 CUDA Graph + 单卡 1M 原生 BF16 KV 零 OOM 共存**：配合 `MoE4-Dense8` 分配 **`1,188,992` tokens 原生 BF16 KV**，`1,018,062` tok 双针 NIAH 全命中（Peak VRAM **60.44 GiB**，1M Decode **94.8 tok/s**）；真实无重复提示词数学达 **196–212 tok/s**、Python 代码 **136.5 tok/s**、英文散文 **116.6–128.4 tok/s**，结构化长上下文达 **250–318 tok/s**。
 
 ## 当前状态
 
-| 项目 | 状态 | 说明 |
+| 项目 | 状态 | 说明（200W 主口径，单卡 MI210） |
 |---|---|---|
-| 256K prefill/decode（256K-max） | 已验证 | 2,542（chunk 8192）/ 2,957（chunk 32768）tok/s；decode 83.5 tok/s |
-| 256K（1M 档） | 已测量 | prefill 1,218 tok/s，decode 77.8；max-len 拖慢 |
-| 1M KV 池 | 已验证容量 | 1M 档 `GPU KV cache size: 1,138,573 tokens`（1.09×） |
-| 完整 1M 请求 | 未验收 | KV 支持；1M prefill 未跑 |
-| 目标（单流、无 MTP） | 进行中 | 256K prefill ≥5,000 / decode ≥150 tok/s |
-| MTP 3 draft | 暂缓 | 0.33 支持 `Qwen4ExpMTP`；一次启动失败；先做确定性优化 |
-| DFlash2 | 未接入 | vLLM 0.33 的 Qwen4 模型没有 target-tap 实现 |
-| 多并发 256K | 未测 | 当前 KV 池支持 3.99× 256K |
+| **SGLang W8A8 非投机** | **已验证（10/10）** | 4K **105.5** / 32K **104.5** / 256K **91.7–96.5** tok/s；256K Prefill **6,956–7,026**；4K `c=5` **238.3 tok/s**（153.5W） |
+| **SGLang Mixed INT4/INT8 非投机** | **已验证（10/10）** | 权重仅 **20.81 GiB**（原生分配 **1.67M** BF16 KV）；4K **119.6** / 32K **118.2** / 256K **103.9–106.6** tok/s；Prefill **6,505–6,611** |
+| **SGLang `gfx90a` DFlash2（256K）** | **已验证（全量 CUDA Graph）** | W8A8/Mixed 均已打通：真实数学 **196–212**、代码 **136.5**、散文 **116.6–128.4**；结构化 4K/256K **218–318 / 250–267** tok/s |
+| **1M 原生 BF16 KV + DFlash2 共存** | **已验收（双针 NIAH 全中）** | `MoE4-Dense8` + DFlash2 分配 **1.19M** BF16 KV，`1,018,062` tok Prefill **5,169** / Decode **94.8 tok/s**，Peak VRAM **60.44 GiB** |
+| **1M 原生 BF16 KV（W8A8 非投机）** | **已验收（双针 NIAH 全中）** | SGLang 分配 **1.12M** BF16 KV，Prefill **5,299** / Decode **70.0 tok/s**（Peak VRAM **62.76 GiB**） |
+| **KV 量化评估（FP8 / INT8）** | **已结案（NO-GO）** | QSA 每步仅读 40 MiB（<0.4%），FP8 prefill −2.9×，INT8 稀疏分页反慢 4–5×，坚持原生 BF16 KV（见 [ROI 报告](results/2026-12-08-qwen4-kv-quant-roi.md)） |
+| **vLLM 0.33 + MTP N=1（160W/200W）** | **已验证（保留对照）** | 256K Prefill **7,015**（200W），Decode **84.0**（非投机）/ **96.45**（160W MTP N=1，1M `util=0.985`） |
+| **全功耗散热曲线（160–300W）** | **已留档** | 300W 满扇 40s HBM 触 92°C 保护；250W 75s 达 87°C；**200W 为长期甜蜜点** |
 | llama.cpp Q6 回退 | 已验证（旧环境） | 见 [ADR 0001](docs/decisions/0001-vllm-vs-llamacpp.md) |
 
 ## 256K 实测
@@ -162,6 +166,8 @@ curl -s http://127.0.0.1:8000/v1/models
 
 - [davetha/mi210-llm-stack](https://github.com/davetha/mi210-llm-stack)：MI210 的 vLLM `gfx90a` 补丁、AITER/CK int8 路径、功耗与测量方法。本项目的参考容器 `local/vllm-mi210:mi210-aiter-warm` 由这套栈构建，同时用作 Qwen3.8-27B 回退和 ROCm 10 core libs 来源。
 - [hyl64/mi210-qwen3.8-inference](https://github.com/hyl64/mi210-qwen3.8-inference)：`gfx90a` 的 W4A16 int8 marlin、DFlash2 草稿、SGLang/vLLM 集成经验。
+- [SGLang](https://github.com/sgl-project/sglang)：Qwen4 Day-0 支持（PR `#55182`）、ROCm 纯 Triton QSA/HC/M-RoPE/PLE（PR `#55190`/`#55191`/`#55192`/`#55858`）与 DFlash2 框架（PR `#55399`）。
+- [RadixArk/Qwen4-35B-A3B-Dflash2](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2)：官方 Qwen4 DFlash2 草稿模型（`block_size=8`），已在 `gfx90a` 上实现全量 CUDA Graph 推理与 1M 共存。
 - [vLLM](https://github.com/vllm-project/vllm)：Qwen4 模型实现、ROCm 后端和 PagedAttention。
 - [Qwen](https://github.com/QwenLM)：Qwen4-35B-A3B 模型、官方 FP8 checkpoint 和 tokenizer 参考实现。
 - [llama.cpp](https://github.com/ggml-org/llama.cpp)：`qwen4exp` 支持和 GGUF 回退路径。

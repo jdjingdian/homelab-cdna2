@@ -1,0 +1,58 @@
+From 2e7d44d090eca4cc85873d0fb193096e06f7458e Mon Sep 17 00:00:00 2001
+From: mi210-agent <mi210-agent@homelab.local>
+Date: Mon, 7 Dec 2026 17:26:45 +0000
+Subject: [PATCH 02/12] gfx90a: guard aiter imports in quark schemes when AITER
+ is disabled/absent
+
+---
+ .../layers/quantization/quark/schemes/quark_w4a4_mxfp4.py    | 3 ++-
+ .../quantization/quark/schemes/quark_w4a4_mxfp4_moe.py       | 2 +-
+ python/sglang/srt/layers/quantization/quark_int4fp8_moe.py   | 5 ++++-
+ 3 files changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/python/sglang/srt/layers/quantization/quark/schemes/quark_w4a4_mxfp4.py b/python/sglang/srt/layers/quantization/quark/schemes/quark_w4a4_mxfp4.py
+index 7529d50d..3038dc76 100644
+--- a/python/sglang/srt/layers/quantization/quark/schemes/quark_w4a4_mxfp4.py
++++ b/python/sglang/srt/layers/quantization/quark/schemes/quark_w4a4_mxfp4.py
+@@ -161,7 +161,8 @@ def _dequant_mxfp4_to_bf16(
+     return w.to(torch.bfloat16)
+ 
+ 
+-if _is_hip:
++_use_aiter = _is_hip and envs.SGLANG_USE_AITER.get()
++if _use_aiter:
+     from aiter import gemm_a4w4 as _gemm_a4w4_orig
+     from aiter import per_1x32_f4_quant_hip as _per_1x32_f4_quant_hip_orig
+     from aiter.ops.shuffle import shuffle_weight
+diff --git a/python/sglang/srt/layers/quantization/quark/schemes/quark_w4a4_mxfp4_moe.py b/python/sglang/srt/layers/quantization/quark/schemes/quark_w4a4_mxfp4_moe.py
+index 806239ef..d9084d6f 100644
+--- a/python/sglang/srt/layers/quantization/quark/schemes/quark_w4a4_mxfp4_moe.py
++++ b/python/sglang/srt/layers/quantization/quark/schemes/quark_w4a4_mxfp4_moe.py
+@@ -105,7 +105,7 @@ def _rank_chunk_padding_loader(weight_loader, *, tp_size: int):
+ # gfx950. Using the wrong layout silently corrupts the dequant scales.
+ _is_gfx1250 = is_gfx1250_supported()
+ 
+-if _is_hip:
++if _is_hip and _use_aiter:
+     from aiter.ops.triton.quant import dynamic_mxfp4_quant
+ else:
+     dynamic_mxfp4_quant = None
+diff --git a/python/sglang/srt/layers/quantization/quark_int4fp8_moe.py b/python/sglang/srt/layers/quantization/quark_int4fp8_moe.py
+index deffd75e..d9dac5e0 100644
+--- a/python/sglang/srt/layers/quantization/quark_int4fp8_moe.py
++++ b/python/sglang/srt/layers/quantization/quark_int4fp8_moe.py
+@@ -28,7 +28,10 @@ _is_hip = is_hip()
+ 
+ 
+ if _is_hip:
+-    from aiter.ops.shuffle import shuffle_weight
++    try:
++        from aiter.ops.shuffle import shuffle_weight
++    except ImportError:
++        shuffle_weight = None
+ 
+     ON_GFX950 = "gfx950" in torch.cuda.get_device_properties("cuda").gcnArchName
+ 
+-- 
+2.43.0
+

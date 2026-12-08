@@ -23,3 +23,7 @@
 | [2026-12-06-qwen4-prefill-kernel-tuning.md](2026-12-06-qwen4-prefill-kernel-tuning.md) | prefill kernel 调优：MoE 8192 配置，32K 5.84K→5.96K |
 | [2026-12-06-qwen4-dense-int8-negative.md](2026-12-06-qwen4-dense-int8-negative.md) | dense int8 v1 负结果：prefill 不变，decode -12% |
 | [2026-12-06-qwen4-qsa-tile-union-prototype.md](2026-12-06-qwen4-qsa-tile-union-prototype.md) | QSA tile-union 原型：kernel 2.2×，预期整体 -10% |
+| [2026-12-07-qwen4-mtp-n1.md](2026-12-07-qwen4-mtp-n1.md) | vLLM 0.33 MTP N=1（160W）：decode +20.4% (96.45 tok/s)，1M `util=0.985` |
+| [2026-12-08-qwen4-sglang-rocm102-phase1-and-power.md](2026-12-08-qwen4-sglang-rocm102-phase1-and-power.md) | SGLang ROCm 10.2 Phase 1（6 轮优化 + 1M 实测 + 160–300W 满扇散热留档） |
+| [2026-12-08-qwen4-sglang-megamoe-mixed-dflash2.md](2026-12-08-qwen4-sglang-megamoe-mixed-dflash2.md) | SGLang ROCm 10.2 Phase 2（Mega MoE + 混合 INT4/INT8 + `gfx90a` DFlash2 + 1M 原生 BF16 KV 共存） |
+| [2026-12-08-qwen4-kv-quant-roi.md](2026-12-08-qwen4-kv-quant-roi.md) | MI210 QSA KV Cache 量化定量 ROI 分析（原生 BF16 最优，FP8/INT8 NO-GO） |

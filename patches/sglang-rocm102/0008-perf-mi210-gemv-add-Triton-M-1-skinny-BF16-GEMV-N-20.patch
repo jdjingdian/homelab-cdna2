@@ -1,0 +1,198 @@
+From a5810f73e4e7807c9b860f93b406d5b84d948fc4 Mon Sep 17 00:00:00 2001
+From: mi210-agent <mi210-agent@homelab.local>
+Date: Tue, 8 Dec 2026 06:57:08 +0000
+Subject: [PATCH 08/12] perf(mi210/gemv): add Triton M=1 skinny BF16 GEMV
+ (N<=2048) + fused shared_expert_gate sigmoid mul for HIP (+36.1% decode with
+ ROCm 10.2 TunableOp)
+
+---
+ python/sglang/srt/environ.py                  |  2 +
+ .../sglang/srt/layers/quantization/unquant.py | 98 +++++++++++++++++++
+ python/sglang/srt/models/qwen2_moe.py         | 37 +++++--
+ 3 files changed, 131 insertions(+), 6 deletions(-)
+
+diff --git a/python/sglang/srt/environ.py b/python/sglang/srt/environ.py
+index cbae3b9d..522b2ee1 100644
+--- a/python/sglang/srt/environ.py
++++ b/python/sglang/srt/environ.py
+@@ -333,6 +333,8 @@ class Envs:
+     SGLANG_QSA_HIP_UNION_PREFILL = EnvBool(True)
+     # Bit-exact Triton FP4 fake-quant round-trip for Qwen4 compressed KV on HIP.
+     SGLANG_QWEN4_TRITON_KV_FP4_FQ = EnvBool(True)
++    # Fast Triton M=1 BF16 GEMV for skinny linear layers (N <= 2048) on HIP.
++    SGLANG_HIP_SKINNY_GEMV = EnvBool(True)
+     SGLANG_QSA_FP4_KV_NATIVE_DECODE = EnvBool(True)
+     # --ple-offload-backend file: where the sparse, file-backed PLE table lives
+     # (deterministic name, reused across restarts), whether prefill-sized
+diff --git a/python/sglang/srt/layers/quantization/unquant.py b/python/sglang/srt/layers/quantization/unquant.py
+index a6d14929..25311813 100644
+--- a/python/sglang/srt/layers/quantization/unquant.py
++++ b/python/sglang/srt/layers/quantization/unquant.py
+@@ -1,4 +1,6 @@
+ from __future__ import annotations
++import triton
++import triton.language as tl
+ 
+ import collections
+ import logging
+@@ -1034,6 +1036,85 @@ class UnquantizedEmbeddingMethod(QuantizeMethodBase):
+         return F.embedding(input_, layer.weight)
+ 
+ 
++
++
++@triton.jit
++def _hip_skinny_gemv_m1_bf16_kernel(
++    x_ptr,
++    w_ptr,
++    y_ptr,
++    N,
++    K,
++    BLOCK_N: tl.constexpr,
++    BLOCK_K: tl.constexpr,
++):
++    pid = tl.program_id(0)
++    n = pid * BLOCK_N + tl.arange(0, BLOCK_N)
++    mask_n = n < N
++    offs_k = tl.arange(0, BLOCK_K)
++    acc = tl.zeros((BLOCK_N,), dtype=tl.float32)
++    for k0 in range(0, K, BLOCK_K):
++        k = k0 + offs_k
++        mask_k = k < K
++        x = tl.load(x_ptr + k, mask=mask_k, other=0.0).to(tl.float32)
++        w = tl.load(
++            w_ptr + n[:, None] * K + k[None, :],
++            mask=mask_n[:, None] & mask_k[None, :],
++            other=0.0,
++        ).to(tl.float32)
++        acc += tl.sum(w * x[None, :], axis=1)
++    tl.store(y_ptr + n, acc.to(y_ptr.dtype.element_ty), mask=mask_n)
++
++
++def hip_skinny_gemv_m1_bf16(x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
++    N, K = w.shape
++    y = torch.empty((1, N), dtype=x.dtype, device=x.device)
++    bn = 1 if N <= 256 else 4
++    bk = min(1024, triton.next_power_of_2(K))
++    _hip_skinny_gemv_m1_bf16_kernel[(triton.cdiv(N, bn),)](
++        x, w, y, N, K, BLOCK_N=bn, BLOCK_K=bk, num_warps=4, num_stages=1
++    )
++    return y
++
++
++@triton.jit
++def _hip_shared_gate_sigmoid_mul_m1_kernel(
++    h_ptr,
++    w_ptr,
++    s_ptr,
++    out_ptr,
++    D: tl.constexpr,
++    BLOCK_D: tl.constexpr,
++):
++    offs = tl.arange(0, BLOCK_D)
++    mask = offs < D
++    h = tl.load(h_ptr + offs, mask=mask, other=0.0).to(tl.float32)
++    w = tl.load(w_ptr + offs, mask=mask, other=0.0).to(tl.float32)
++    g = tl.sigmoid(tl.sum(h * w, axis=0))
++    s = tl.load(s_ptr + offs, mask=mask, other=0.0).to(tl.float32)
++    tl.store(out_ptr + offs, (g * s).to(out_ptr.dtype.element_ty), mask=mask)
++
++
++def hip_fused_shared_gate_sigmoid_mul_m1(
++    hidden_states: torch.Tensor,
++    gate_weight: torch.Tensor,
++    shared_output: torch.Tensor,
++) -> torch.Tensor:
++    D = hidden_states.shape[1]
++    out = torch.empty_like(shared_output)
++    block_d = triton.next_power_of_2(D)
++    _hip_shared_gate_sigmoid_mul_m1_kernel[(1,)](
++        hidden_states,
++        gate_weight,
++        shared_output,
++        out,
++        D=D,
++        BLOCK_D=block_d,
++        num_warps=8 if block_d >= 2048 else 4,
++    )
++    return out
++
++
+ class UnquantizedLinearMethod(LinearMethodBase):
+     """Linear method without quantization."""
+ 
+@@ -1096,6 +1177,23 @@ class UnquantizedLinearMethod(LinearMethodBase):
+         x: torch.Tensor,
+         bias: Optional[torch.Tensor] = None,
+     ) -> torch.Tensor:
++        if (
++            _is_hip
++            and not _use_aiter
++            and bias is None
++            and envs.SGLANG_HIP_SKINNY_GEMV.get()
++            and x.is_cuda
++            and x.dtype == torch.bfloat16
++            and x.dim() == 2
++            and x.shape[0] == 1
++            and type(layer.weight.data) is torch.Tensor
++            and layer.weight.dtype == torch.bfloat16
++            and layer.weight.shape[0] <= 2048
++            and layer.weight.shape[1] <= 8192
++            and x.is_contiguous()
++            and layer.weight.is_contiguous()
++        ):
++            return hip_skinny_gemv_m1_bf16(x, layer.weight)
+         # _skip_aiter_unquant marks deterministic mode; the TLX plan also varies with M.
+         if (
+             _use_tlx_gemm
+diff --git a/python/sglang/srt/models/qwen2_moe.py b/python/sglang/srt/models/qwen2_moe.py
+index 9ff67bee..aac60247 100644
+--- a/python/sglang/srt/models/qwen2_moe.py
++++ b/python/sglang/srt/models/qwen2_moe.py
+@@ -560,12 +560,37 @@ class Qwen2MoeSparseMoeBlock(nn.Module):
+                         shared_output,
+                     )
+                 elif _is_hip:
+-                    from sglang.kernels.ops.elementwise.elementwise import (
+-                        sigmoid_gate_mul_broadcast,
+-                    )
+-
+-                    gate = self.shared_expert_gate(hidden_states)
+-                    shared_output = sigmoid_gate_mul_broadcast(shared_output, gate)
++                    if (
++                        envs.SGLANG_HIP_SKINNY_GEMV.get()
++                        and hidden_states.dim() == 2
++                        and hidden_states.shape[0] == 1
++                        and hidden_states.dtype == torch.bfloat16
++                        and shared_output.shape == hidden_states.shape
++                        and shared_output.dtype == torch.bfloat16
++                        and hidden_states.is_contiguous()
++                        and shared_output.is_contiguous()
++                        and isinstance(self.shared_expert_gate, torch.nn.Linear)
++                        and self.shared_expert_gate.bias is None
++                        and self.shared_expert_gate.weight.dtype == torch.bfloat16
++                        and self.shared_expert_gate.weight.shape == (1, hidden_states.shape[1])
++                        and self.shared_expert_gate.weight.is_contiguous()
++                    ):
++                        from sglang.srt.layers.quantization.unquant import (
++                            hip_fused_shared_gate_sigmoid_mul_m1,
++                        )
++
++                        shared_output = hip_fused_shared_gate_sigmoid_mul_m1(
++                            hidden_states,
++                            self.shared_expert_gate.weight,
++                            shared_output,
++                        )
++                    else:
++                        from sglang.kernels.ops.elementwise.elementwise import (
++                            sigmoid_gate_mul_broadcast,
++                        )
++
++                        gate = self.shared_expert_gate(hidden_states)
++                        shared_output = sigmoid_gate_mul_broadcast(shared_output, gate)
+                 elif _is_npu:
+                     from sgl_kernel_npu.operators.activation import (
+                         fused_sigmoid_mul_broadcast,
+-- 
+2.43.0
+

@@ -4,18 +4,20 @@
 
 ## 优先级
 
-| 优先级 | 项目 | 状态 | 验收标准 |
+| 优先级 | 项目 | 状态 | 验收标准 / 实际结果 |
 |---|---|---|---|
-| P0 | QSA 的 max_model_len 依赖 | 进行中 | 256K max-len 下 256K prefill 从 1,218 回到 ≥2,500；32K 从 1,300 回到 ≥4,000 |
-| P0 | 双 profile 服务 | 进行中 | 256K 吞吐档（262144 + chunk 32768）与 1M 档（1048576 + 0.95）可切换 |
-| P1 | 完整 1M 请求 | 未开始 | 一个约 1M token 的 prompt 完成 prefill + 短 decode，不 OOM，记录 TTFT/decode |
-| P1 | 256K 多并发 | 未开始 | C=2/4 的 aggregate 吞吐、TTFT、HBM；mamba state 不溢出 |
-| P1 | QSA prefill 内核 | 进行中 | 256K prefill ≥5,000 tok/s（单流、无 MTP） |
-| P1 | decode 内核优化 | 进行中 | 256K decode ≥150 tok/s（单流、无 MTP） |
-| P2 | MTP 3 draft | 暂缓 | 用户要求先完成确定性算子优化；一次启动失败 |
-| P2 | W8A8 质量评测 | 未开始 | FP8/W8A8 在同一组 prompt 上的输出对比；GSM8K 小子集准确率；记录差异 |
-| P2 | AITER gfx90a dense int8 | 未开始 | attention/GDN 的 dense 投影走 int8，A/B 有收益 |
-| P3 | DFlash2 | 评估中 | 明确是否值得为 Qwen4 加 target-tap 和 SGLang 集成；PPU 数据 DFlash2 361 vs MTP 212 |
+| P0 | QSA 的 max_model_len 依赖 | **已完成** | vLLM 256K 1,218 → 7,015；SGLang 256K **6,956–7,026** |
+| P0 | 双 profile 服务 | **已合并消除** | 单一 1M/256K 配置不再有 max-len 退化 |
+| P1 | 完整 1M 请求 | **已完成（双针 NIAH 全中）** | SGLang W8A8 `5,299 / 70.0` (`62.76 GiB`)；**Mixed+DFlash2 `5,169 / 94.8` (`60.44 GiB`)** |
+| P1 | 多并发（`c=3/5`） | **已完成** | SGLang W8A8 `4K c=5` **`238.3 tok/s`**（`153.5W`）；`256K c=3` 稳态 `143.6 tok/s` |
+| P1 | QSA prefill 内核 | **已完成（超额）** | 200W 256K 达 **6,956–7,026**（32K `7,818`；300W 256K `8,770` / 32K `9,866`） |
+| P1 | decode 内核优化 | **已完成** | 非投机 200W：W8A8 **105.5** / Mixed INT4-INT8 **119.6 tok/s**；DFlash2 数学 **196–212** / 结构化 **250–318 tok/s** |
+| P2 | MTP 投机解码 | **已完成（N=1）** | vLLM 160W MTP N=1 **96.45 tok/s**（+20.4%，1M `util=0.985`）；N=2/3 已判负 |
+| P2 | 混合 INT4/INT8 + Dense INT8 | **已完成（逆转负结论）** | `local-Qwen4-35B-A3B-MoE4-Dense8`（20.81 GiB），10/10 + 1M NIAH 全过，4K **119.6** / 256K **103.9 tok/s** |
+| P2 | KV Cache 量化评估 | **已结案（NO-GO）** | 坚持原生 BF16 KV，见 [ROI 报告](../results/2026-12-08-qwen4-kv-quant-roi.md) |
+| P3 | DFlash2 (`gfx90a`) | **已完成（全量 CUDA Graph）** | SGLang ROCm 10.2 解锁全量 Target/Draft CUDA Graph，且通过 Mixed 量化实现 **1M 原生 BF16 KV + DFlash2 零 OOM 共存** |
+| 后续 | Mixed `M=8` INT4→INT8 MFMA Verify | 待推进 | 将 `M=8` verify 路由专家从标量 `sdot4` 升级为仅解包激活专家走 181-TOPS INT8 MFMA，有望把单步从 `29.7ms` 压至 `~24ms` |
+| 后续 | 多请求 Tiled Indexer | 待推进 | 为并发长上下文 prefill 扩展多请求分块 Indexer GEMM |
 
 ## QSA 的 max_model_len 依赖（P0）
 

@@ -1,0 +1,234 @@
+From e2a7fa004cc552121f346d3f59bde8a8684fe88d Mon Sep 17 00:00:00 2001
+From: mi210-agent <mi210-agent@homelab.local>
+Date: Tue, 8 Dec 2026 09:10:01 +0000
+Subject: [PATCH 09/12] perf(mi210/p2-r1): fuse GDN in_proj on HIP, upgrade M=1
+ BF16 GEMV to N<=16384, enable Triton softmax router and split small-M
+ silu_and_mul
+
+---
+ python/sglang/srt/layers/activation.py        | 46 ++++++++++-
+ python/sglang/srt/layers/moe/topk.py          | 11 +++
+ .../sglang/srt/layers/quantization/unquant.py | 80 ++++++++++++++++---
+ python/sglang/srt/models/qwen3_5.py           |  2 +-
+ 4 files changed, 127 insertions(+), 12 deletions(-)
+
+diff --git a/python/sglang/srt/layers/activation.py b/python/sglang/srt/layers/activation.py
+index cd77fd51..1797bbb0 100644
+--- a/python/sglang/srt/layers/activation.py
++++ b/python/sglang/srt/layers/activation.py
+@@ -109,7 +109,51 @@ if _is_cuda:
+ elif _is_xpu:
+     from sgl_kernel import gelu_and_mul, gelu_tanh_and_mul, silu_and_mul
+ elif _is_hip:
+-    from sgl_kernel import gelu_and_mul, gelu_quick, gelu_tanh_and_mul, silu_and_mul
++    from sgl_kernel import (
++        gelu_and_mul,
++        gelu_quick,
++        gelu_tanh_and_mul,
++        silu_and_mul as _sgl_hip_silu_and_mul,
++    )
++    import triton as _triton
++    import triton.language as _tl
++
++    @_triton.jit
++    def _hip_small_m_silu_and_mul_kernel(
++        x_ptr, o_ptr, D: _tl.constexpr, BLOCK: _tl.constexpr
++    ):
++        row = _tl.program_id(0)
++        offs = _tl.program_id(1) * BLOCK + _tl.arange(0, BLOCK)
++        mask = offs < D
++        xr = x_ptr + row * (2 * D)
++        g = _tl.load(xr + offs, mask=mask, other=0.0).to(_tl.float32)
++        u = _tl.load(xr + D + offs, mask=mask, other=0.0).to(_tl.float32)
++        _tl.store(
++            o_ptr + row * D + offs,
++            (g * _tl.sigmoid(g) * u).to(o_ptr.dtype.element_ty),
++            mask=mask,
++        )
++
++    def silu_and_mul(input: torch.Tensor, out=None) -> torch.Tensor:
++        if out is None:
++            out = input.new_empty(*input.shape[:-1], input.shape[-1] // 2)
++        m = input.numel() // input.shape[-1]
++        d = out.shape[-1]
++        if (
++            input.is_cuda
++            and input.is_contiguous()
++            and out.is_contiguous()
++            and 1 <= m <= 16
++            and d >= 256
++            and d <= 4096
++            and d % 128 == 0
++        ):
++            _hip_small_m_silu_and_mul_kernel[(m, d // 128)](
++                input.view(m, 2 * d), out.view(m, d), D=d, BLOCK=128, num_warps=2
++            )
++            return out
++        _sgl_hip_silu_and_mul(input, out)
++        return out
+ elif _is_musa:
+     from sglang.srt.utils.patch_torch import register_fake_if_exists
+ 
+diff --git a/python/sglang/srt/layers/moe/topk.py b/python/sglang/srt/layers/moe/topk.py
+index df777332..654f300f 100644
+--- a/python/sglang/srt/layers/moe/topk.py
++++ b/python/sglang/srt/layers/moe/topk.py
+@@ -136,6 +136,17 @@ def _use_rocm_triton_softmax_topk(
+ ) -> bool:
+     """Use the lower-latency Triton router for Qwen3.5 and Qwen3-Next
+     decode-sized rows."""
++    if (
++        _is_hip
++        and not _use_aiter
++        and gating_output.shape[0] <= 256
++        and gating_output.shape[1] in (128, 256, 512)
++        and topk <= 16
++        and correction_bias is None
++        and num_shared_topk_slots == 0
++        and packed_out is None
++    ):
++        return True
+     return (
+         _use_aiter
+         and _is_gfx95
+diff --git a/python/sglang/srt/layers/quantization/unquant.py b/python/sglang/srt/layers/quantization/unquant.py
+index 25311813..d2c170ab 100644
+--- a/python/sglang/srt/layers/quantization/unquant.py
++++ b/python/sglang/srt/layers/quantization/unquant.py
+@@ -749,6 +749,22 @@ def _bf16_gemm_dispatch_impl(
+         output = _cutedsl_bf16_gemm(x.view(-1, x.shape[-1]), weight, bias).view(
+             *x.shape[:-1], -1
+         )
++    elif (
++        _is_hip
++        and not _use_aiter
++        and bias is None
++        and addend is None
++        and envs.SGLANG_HIP_SKINNY_GEMV.get()
++        and m == 1
++        and x.is_cuda
++        and x.dtype == torch.bfloat16
++        and weight.dtype == torch.bfloat16
++        and weight.shape[0] <= 16384
++        and weight.shape[1] <= 8192
++        and x.is_contiguous()
++        and weight.is_contiguous()
++    ):
++        return hip_skinny_gemv_m1_bf16(x.view(1, -1), weight).view(*x.shape[:-1], -1)
+     elif addend is not None:
+         # cuBLAS folds the addend in through the GEMM beta input;
+         # a bias would need a third operand, so callers must exclude it.
+@@ -1038,6 +1054,34 @@ class UnquantizedEmbeddingMethod(QuantizeMethodBase):
+ 
+ 
+ 
++@triton.jit
++def _hip_skinny_gemv_m1_bf16_aligned_kernel(
++    x_ptr,
++    w_ptr,
++    y_ptr,
++    N,
++    K: tl.constexpr,
++    BLOCK_N: tl.constexpr,
++    BLOCK_K: tl.constexpr,
++):
++    pid = tl.program_id(0)
++    n = pid * BLOCK_N + tl.arange(0, BLOCK_N)
++    mask_n = n < N
++    offs_k = tl.arange(0, BLOCK_K)
++    acc = tl.zeros((BLOCK_N, BLOCK_K), dtype=tl.float32)
++    for k0 in tl.static_range(0, K, BLOCK_K):
++        k = k0 + offs_k
++        x = tl.load(x_ptr + k).to(tl.float32)
++        w = tl.load(
++            w_ptr + n[:, None].to(tl.int64) * K + k[None, :],
++            mask=mask_n[:, None],
++            other=0.0,
++        ).to(tl.float32)
++        acc += w * x[None, :]
++    out = tl.sum(acc, axis=1)
++    tl.store(y_ptr + n, out.to(y_ptr.dtype.element_ty), mask=mask_n)
++
++
+ @triton.jit
+ def _hip_skinny_gemv_m1_bf16_kernel(
+     x_ptr,
+@@ -1052,28 +1096,44 @@ def _hip_skinny_gemv_m1_bf16_kernel(
+     n = pid * BLOCK_N + tl.arange(0, BLOCK_N)
+     mask_n = n < N
+     offs_k = tl.arange(0, BLOCK_K)
+-    acc = tl.zeros((BLOCK_N,), dtype=tl.float32)
++    acc = tl.zeros((BLOCK_N, BLOCK_K), dtype=tl.float32)
+     for k0 in range(0, K, BLOCK_K):
+         k = k0 + offs_k
+         mask_k = k < K
+         x = tl.load(x_ptr + k, mask=mask_k, other=0.0).to(tl.float32)
+         w = tl.load(
+-            w_ptr + n[:, None] * K + k[None, :],
++            w_ptr + n[:, None].to(tl.int64) * K + k[None, :],
+             mask=mask_n[:, None] & mask_k[None, :],
+             other=0.0,
+         ).to(tl.float32)
+-        acc += tl.sum(w * x[None, :], axis=1)
+-    tl.store(y_ptr + n, acc.to(y_ptr.dtype.element_ty), mask=mask_n)
++        acc += w * x[None, :]
++    out = tl.sum(acc, axis=1)
++    tl.store(y_ptr + n, out.to(y_ptr.dtype.element_ty), mask=mask_n)
+ 
+ 
+ def hip_skinny_gemv_m1_bf16(x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
+     N, K = w.shape
+     y = torch.empty((1, N), dtype=x.dtype, device=x.device)
+-    bn = 1 if N <= 256 else 4
+-    bk = min(1024, triton.next_power_of_2(K))
+-    _hip_skinny_gemv_m1_bf16_kernel[(triton.cdiv(N, bn),)](
+-        x, w, y, N, K, BLOCK_N=bn, BLOCK_K=bk, num_warps=4, num_stages=1
+-    )
++    if K >= 4096 and N >= 1024:
++        bn, bk, nw = 8, 256, 2
++    elif K == 512 and N >= 1024:
++        bn, bk, nw = 8, 512, 4
++    elif N <= 128:
++        bn, bk, nw = 1, min(512, triton.next_power_of_2(K)), 4
++    elif N <= 768:
++        bn, bk, nw = 2, min(1024, triton.next_power_of_2(K)), 2
++    elif N <= 1536:
++        bn, bk, nw = 4, min(1024, triton.next_power_of_2(K)), 4
++    else:
++        bn, bk, nw = 4, min(1024, triton.next_power_of_2(K)), 2
++    if K % bk == 0:
++        _hip_skinny_gemv_m1_bf16_aligned_kernel[(triton.cdiv(N, bn),)](
++            x, w, y, N, K=K, BLOCK_N=bn, BLOCK_K=bk, num_warps=nw, num_stages=1
++        )
++    else:
++        _hip_skinny_gemv_m1_bf16_kernel[(triton.cdiv(N, bn),)](
++            x, w, y, N, K, BLOCK_N=bn, BLOCK_K=bk, num_warps=nw, num_stages=1
++        )
+     return y
+ 
+ 
+@@ -1188,7 +1248,7 @@ class UnquantizedLinearMethod(LinearMethodBase):
+             and x.shape[0] == 1
+             and type(layer.weight.data) is torch.Tensor
+             and layer.weight.dtype == torch.bfloat16
+-            and layer.weight.shape[0] <= 2048
++            and layer.weight.shape[0] <= 16384
+             and layer.weight.shape[1] <= 8192
+             and x.is_contiguous()
+             and layer.weight.is_contiguous()
+diff --git a/python/sglang/srt/models/qwen3_5.py b/python/sglang/srt/models/qwen3_5.py
+index 57cf17a4..d9a72d64 100644
+--- a/python/sglang/srt/models/qwen3_5.py
++++ b/python/sglang/srt/models/qwen3_5.py
+@@ -737,7 +737,7 @@ class Qwen3_5GatedDeltaNet(nn.Module):
+         BF16 parameters alias the packed rows. FP8 keeps the original layouts
+         for the separate path and publishes its derived-cache update constraint.
+         """
+-        if not (_is_cuda or _use_aiter) or self._fused_in_proj_weight is not None:
++        if not (_is_cuda or _is_hip) or self._fused_in_proj_weight is not None:
+             return
+         if (
+             _use_aiter
+-- 
+2.43.0
+

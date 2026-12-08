@@ -40,3 +40,19 @@
   `moe-tuned-E256-N512-MI210.json`。
 - 新增结果：indexer 修复、prefill kernel 调优、dense int8 负结果、
   tile-union 原型。
+
+## 0.4.0 — 2026-12-08
+
+vLLM 0.33 调优收尾 + **SGLang ROCm 10.2（Phase 1 & Phase 2）**全栈突破：
+
+- **vLLM 0.33 25 轮调优收尾（2026-12-07）**：indexer 分块 GEMM + Triton union build + TunableOp + MoE BM64/BN128 + `hc-fast/actquant` 打包达成 200W 32K `7,489` / 256K `7,015` prefill、84.0 decode；160W MTP N=1 达 `96.45 tok/s`（`+20.4%`，1M `util=0.985` 零 OOM）。
+- **SGLang ROCm 10.2 Phase 1（6 轮算子优化，补丁 `0001`–`0008`）**：
+  - 独立 venv（ROCm 10.2.0 / PyTorch 2.14.0 / Triton 3.9.0，禁用 AITER/FlyDSL），从 Gate 1 基线 `4,637 / 35.03 tok/s` 拉升至 **256K `6,911–7,026` prefill / `76.9–81.0` decode**、**32K `7,818 / 85.8`**；
+  - 完整 **1M 原生 BF16 KV 验收**（`1,122,752` KV，`1,018,062` tok 双针 NIAH 全命中，Prefill `5,299.2` / Decode `70.02 tok/s`，Peak VRAM `62.76 GiB`）；
+  - 完成 **160W / 200W / 250W / 300W 满扇全功耗散热留档**：300W 32K 达 `9,866` / 256K `8,770` 但 40s HBM 触 92°C 保护，确认 **200W 为最佳长期甜蜜点**。
+- **SGLang ROCm 10.2 Phase 2（Mega MoE + 混合 INT4/INT8 + `gfx90a` DFlash2，补丁 `0009`–`0012`）**：
+  - **轨道 A（无损 W8A8 + 单卡零排序 Mega MoE INT8）**：200W 非投机 Decode 推至 **4K `105.5` / 32K `104.5` / 256K `91.7–96.5 tok/s`**，4K `c=5` 达 **`238.3 tok/s`**（`153.5W`）；
+  - **轨道 B（新变体 `local-Qwen4-35B-A3B-MoE4-Dense8`）**：Routed INT4-G128（无借位 SWAR `sdot4` Mega MoE + 片上 `uint4` INT4→INT8 拆包 Prefill 2.49×）+ Dense INT8 三段专属核（彻底逆转 vLLM `-12%` 负结论），GPU 权重降至 **`20.81 GiB`**（省 `15.73 GiB`，原生分配 **1.67M** BF16 KV），200W 非投机 Decode 达 **4K `119.6` / 32K `118.2` / 256K `103.9–106.6 tok/s`**（10/10 + 250K NIAH 全过）；
+  - **轨道 C（解锁 `gfx90a` DFlash2 `block_size=8` 全量 CUDA Graph）**：接入 [`RadixArk-Qwen4-35B-A3B-DFlash2-draft`](models/manifests/RadixArk-Qwen4-35B-A3B-DFlash2-draft.model-source.md)，真实数学达 **`196–212 tok/s`**、代码 **`136.5 tok/s`**、英文散文 **`116.6–128.4 tok/s`**、结构化长文 **`250–318 tok/s`**；**历史性达成单卡 64 GiB 1M 原生 BF16 KV + DFlash2 零 OOM 共存**（`1,188,992` KV，`1,018,062` tok 双针 NIAH 全中，Decode **`94.8 tok/s`**，Peak VRAM **`60.44 GiB`**）；
+  - **KV Cache 量化定量结案**：明确坚持原生 BF16 KV（FP8/INT8 均 NO-GO）。
+- 新增补丁、配置、转换脚本与评测报告：`patches/sglang-rocm102/0001..0012`、`configs/sglang/`、`scripts/convert_qwen4_fp8_to_moe4_dense8.py`、`scripts/sglang/`、`models/manifests/`（2 个新变体）、`results/2026-12-08-*.md`。

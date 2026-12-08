@@ -1,0 +1,407 @@
+From 15739a956e8c03d5b5df706e9d58017567b3ca48 Mon Sep 17 00:00:00 2001
+From: mi210-agent <mi210-agent@homelab.local>
+Date: Tue, 8 Dec 2026 06:17:24 +0000
+Subject: [PATCH 07/12] perf(mi210/qwen4): add bit-exact Triton paired KV FP4
+ fake-quant + PR #55858 PLE gate (H=2048) + PR #55192 1-D M-RoPE (+9.8%
+ decode, +0.6% prefill)
+
+---
+ .../kernels/ops/elementwise/qwen4_gate.py     |  65 +++++----
+ .../ops/quantization/fp4_fake_quant.py        | 123 ++++++++++++++++++
+ python/sglang/srt/environ.py                  |   2 +
+ .../srt/layers/rotary_embedding/mrope.py      |  10 ++
+ python/sglang/srt/models/qwen4_exp.py         |  37 +++++-
+ 5 files changed, 210 insertions(+), 27 deletions(-)
+
+diff --git a/python/sglang/kernels/ops/elementwise/qwen4_gate.py b/python/sglang/kernels/ops/elementwise/qwen4_gate.py
+index 362a1217..1828c709 100644
+--- a/python/sglang/kernels/ops/elementwise/qwen4_gate.py
++++ b/python/sglang/kernels/ops/elementwise/qwen4_gate.py
+@@ -6,8 +6,7 @@ import triton.language as tl
+ 
+ from sglang.kernels.numerics import round_bf16_to_fp32
+ 
+-_QWEN4_HC_COUNT = 4
+-_QWEN4_HIDDEN_SIZE = 2560
++_QWEN4_MAX_HIDDEN_SIZE = 8192
+ 
+ 
+ @triton.jit
+@@ -20,13 +19,11 @@ def _qwen4_gate_value_kernel(
+     HIDDEN_SIZE: tl.constexpr,
+     BLOCK_SIZE: tl.constexpr,
+ ):
+-    token_group = tl.program_id(0)
++    token_group = tl.program_id(0).to(tl.int64)
+     token = token_group // HC_COUNT
+     hidden = tl.arange(0, BLOCK_SIZE)
+     mask = (token < num_tokens) & (hidden < HIDDEN_SIZE)
+ 
+-    # `gate` arrives already rounded to bf16 by the eager multiply/reduce/divide;
+-    # every remaining eager bf16 rounding boundary is reproduced below.
+     gate = tl.load(gate_ptr + token_group).to(tl.float32)
+     magnitude = tl.maximum(tl.abs(gate), 1.0e-6)
+     root = round_bf16_to_fp32(tl.sqrt(magnitude))
+@@ -42,17 +39,21 @@ def _qwen4_gate_value_kernel(
+ 
+ 
+ def can_fuse_qwen4_gate_value(gate: torch.Tensor, value: torch.Tensor) -> bool:
+-    """Return whether inputs match Qwen4's fixed BF16 gate/value contract."""
++    """Return whether inputs match Qwen4's BF16 PLE gate/value contract."""
+ 
+     return (
+         gate.is_cuda
+         and gate.dtype == torch.bfloat16
+         and gate.dim() == 3
+-        and gate.shape[1:] == (_QWEN4_HC_COUNT, 1)
++        and gate.shape[1] > 0
++        and gate.shape[2] == 1
+         and gate.is_contiguous()
+         and value.is_cuda
+         and value.dtype == gate.dtype
+-        and value.shape == (gate.shape[0], _QWEN4_HIDDEN_SIZE)
++        and value.device == gate.device
++        and value.dim() == 2
++        and value.shape[0] == gate.shape[0]
++        and 0 < value.shape[1] <= _QWEN4_MAX_HIDDEN_SIZE
+         and value.is_contiguous()
+     )
+ 
+@@ -62,21 +63,25 @@ def fused_qwen4_gate_value(gate: torch.Tensor, value: torch.Tensor) -> torch.Ten
+ 
+     if not can_fuse_qwen4_gate_value(gate, value):
+         raise ValueError("unsupported input for fused Qwen4 PLE gate/value")
++    hc_count = gate.shape[1]
++    hidden_size = value.shape[1]
+     output = torch.empty(
+-        (gate.shape[0], _QWEN4_HC_COUNT, _QWEN4_HIDDEN_SIZE),
++        (gate.shape[0], hc_count, hidden_size),
+         dtype=value.dtype,
+         device=value.device,
+     )
+     if gate.shape[0]:
+-        _qwen4_gate_value_kernel[(gate.shape[0] * _QWEN4_HC_COUNT,)](
++        block_size = triton.next_power_of_2(hidden_size)
++        num_warps = 8 if block_size >= 4096 else 4
++        _qwen4_gate_value_kernel[(gate.shape[0] * hc_count,)](
+             gate,
+             value,
+             output,
+             gate.shape[0],
+-            HC_COUNT=_QWEN4_HC_COUNT,
+-            HIDDEN_SIZE=_QWEN4_HIDDEN_SIZE,
+-            BLOCK_SIZE=4096,
+-            num_warps=8,
++            HC_COUNT=hc_count,
++            HIDDEN_SIZE=hidden_size,
++            BLOCK_SIZE=block_size,
++            num_warps=num_warps,
+         )
+     return output
+ 
+@@ -91,7 +96,7 @@ def _qwen4_gate_reduce_kernel(
+     HC_COUNT: tl.constexpr,
+     BLOCK_SIZE: tl.constexpr,
+ ):
+-    group = tl.program_id(0)
++    group = tl.program_id(0).to(tl.int64)
+     hidden = tl.arange(0, BLOCK_SIZE)
+     mask = hidden < HIDDEN_SIZE
+     key = tl.load(key_ptr + group * HIDDEN_SIZE + hidden, mask, other=0).to(tl.float32)
+@@ -111,37 +116,51 @@ def _qwen4_gate_reduce_kernel(
+     tl.store(output_ptr + group * HIDDEN_SIZE + hidden, activated * value, mask)
+ 
+ 
+-def can_fuse_qwen4_gate_reduce(key, query, value):
++def can_fuse_qwen4_gate_reduce(
++    key: torch.Tensor, query: torch.Tensor, value: torch.Tensor
++) -> bool:
++    """Return whether inputs match Qwen4's BF16 PLE gate reduction contract."""
++
+     return (
+         key.is_cuda
+         and key.dtype == torch.bfloat16
+         and key.ndim == 3
+-        and key.shape[1:] == (_QWEN4_HC_COUNT, _QWEN4_HIDDEN_SIZE)
++        and key.shape[1] > 0
++        and 0 < key.shape[2] <= _QWEN4_MAX_HIDDEN_SIZE
+         and key.is_contiguous()
+         and query.shape == key.shape
+         and query.dtype == key.dtype
+         and query.device == key.device
+         and query.is_contiguous()
+-        and value.shape == (key.shape[0], _QWEN4_HIDDEN_SIZE)
++        and value.shape == (key.shape[0], key.shape[2])
+         and value.dtype == key.dtype
+         and value.device == key.device
+         and value.is_contiguous()
+     )
+ 
+ 
+-def fused_qwen4_gate_reduce(key, query, value):
++def fused_qwen4_gate_reduce(
++    key: torch.Tensor, query: torch.Tensor, value: torch.Tensor
++) -> torch.Tensor:
++    """Fuse Qwen4's PLE key-query dot reduction, gate activation, and value multiply."""
++
+     if not can_fuse_qwen4_gate_reduce(key, query, value):
+         raise ValueError("unsupported input for Qwen4 PLE gate reduction")
++    hc_count = key.shape[1]
++    hidden_size = key.shape[2]
+     output = torch.empty_like(key)
+     if key.shape[0]:
+-        _qwen4_gate_reduce_kernel[(key.shape[0] * _QWEN4_HC_COUNT,)](
++        block_size = triton.next_power_of_2(hidden_size)
++        num_warps = 8 if block_size >= 2048 else 4
++        _qwen4_gate_reduce_kernel[(key.shape[0] * hc_count,)](
+             key,
+             query,
+             value,
+             output,
+-            HIDDEN_SIZE=_QWEN4_HIDDEN_SIZE,
+-            HC_COUNT=_QWEN4_HC_COUNT,
+-            BLOCK_SIZE=triton.next_power_of_2(_QWEN4_HIDDEN_SIZE),
++            HIDDEN_SIZE=hidden_size,
++            HC_COUNT=hc_count,
++            BLOCK_SIZE=block_size,
+             enable_fp_fusion=False,
++            num_warps=num_warps,
+         )
+     return output
+diff --git a/python/sglang/kernels/ops/quantization/fp4_fake_quant.py b/python/sglang/kernels/ops/quantization/fp4_fake_quant.py
+index 9db02a58..49b0dace 100644
+--- a/python/sglang/kernels/ops/quantization/fp4_fake_quant.py
++++ b/python/sglang/kernels/ops/quantization/fp4_fake_quant.py
+@@ -60,3 +60,126 @@ def fake_quant_compressed_kv(x: torch.Tensor) -> torch.Tensor:
+     scaled = (blocks / scale).clamp(-FP4_MAX, FP4_MAX)
+     deq = round_fp4(scaled) * scale
+     return deq.flatten(-2).to(x.dtype)
++
++
++import triton
++import triton.language as tl
++from triton.language.extra import libdevice
++
++
++@triton.jit
++def _round_fp32_to_e4m3fn_pos_clamped(v):
++    """Bit-exact IEEE E4M3FN round-to-nearest-even for v clamped to [2^-9, 448.0]."""
++    sub_val = libdevice.rint(v * 512.0) * (1.0 / 512.0)
++    bits = v.to(tl.int32, bitcast=True)
++    round_bias = 0x7FFFF + ((bits >> 20) & 1)
++    normal_bits = ((bits + round_bias) >> 20) << 20
++    normal_val = normal_bits.to(tl.float32, bitcast=True)
++    return tl.where(v < 0.015625, sub_val, normal_val)
++
++
++@triton.jit
++def _fake_quant_compressed_kv_row(v, D: tl.constexpr):
++    vb = tl.reshape(v.to(tl.float32), (D // 16, 16))
++    amax = tl.max(tl.abs(vb), axis=1)
++    scale = tl.minimum(tl.maximum(amax * (1.0 / 6.0), 2.0**-9), 448.0)
++    scale = _round_fp32_to_e4m3fn_pos_clamped(scale)
++    scaled = tl.minimum(tl.maximum(tl.div_rn(vb, scale[:, None]), -6.0), 6.0)
++    mag = tl.abs(scaled)
++    step = tl.where(mag < 2.0, 0.5, tl.where(mag < 4.0, 1.0, 2.0))
++    sgn = tl.where(scaled > 0.0, 1.0, tl.where(scaled < 0.0, -1.0, 0.0))
++    deq = libdevice.rint(mag / step) * step * sgn * scale[:, None]
++    return tl.reshape(deq, (D,))
++
++
++@triton.jit
++def _fake_quant_compressed_kv_kernel(
++    x_ptr,
++    out_ptr,
++    total_rows,
++    D: tl.constexpr,
++    BLOCK_ROWS: tl.constexpr,
++):
++    pid = tl.program_id(0).to(tl.int64)
++    offs_d = tl.arange(0, D)
++    base_row = pid * BLOCK_ROWS
++    for r in tl.static_range(BLOCK_ROWS):
++        row = base_row + r
++        if row < total_rows:
++            v = tl.load(x_ptr + row * D + offs_d)
++            deq = _fake_quant_compressed_kv_row(v, D)
++            tl.store(out_ptr + row * D + offs_d, deq.to(out_ptr.dtype.element_ty))
++
++
++@triton.jit
++def _fake_quant_compressed_kv_pair_kernel(
++    k_ptr,
++    v_ptr,
++    out_k_ptr,
++    out_v_ptr,
++    total_rows,
++    D: tl.constexpr,
++    BLOCK_ROWS: tl.constexpr,
++):
++    pid = tl.program_id(0).to(tl.int64)
++    is_v = tl.program_id(1)
++    src_ptr = tl.where(is_v == 0, k_ptr, v_ptr)
++    dst_ptr = tl.where(is_v == 0, out_k_ptr, out_v_ptr)
++    offs_d = tl.arange(0, D)
++    base_row = pid * BLOCK_ROWS
++    for r in tl.static_range(BLOCK_ROWS):
++        row = base_row + r
++        if row < total_rows:
++            v = tl.load(src_ptr + row * D + offs_d)
++            deq = _fake_quant_compressed_kv_row(v, D)
++            tl.store(dst_ptr + row * D + offs_d, deq.to(dst_ptr.dtype.element_ty))
++
++
++def fake_quant_compressed_kv_triton(
++    x: torch.Tensor, head_dim: int = 256
++) -> torch.Tensor:
++    """Bit-exact Triton FP4 fake-quant round-trip (per-16 E4M3FN scale) on any GPU."""
++    assert x.is_cuda and x.is_contiguous()
++    assert head_dim % 16 == 0 and (head_dim & (head_dim - 1)) == 0
++    assert x.numel() % head_dim == 0
++    out = torch.empty_like(x)
++    total_rows = x.numel() // head_dim
++    if total_rows == 0:
++        return out
++    block_rows = 4 if total_rows >= 256 else 1
++    _fake_quant_compressed_kv_kernel[(triton.cdiv(total_rows, block_rows),)](
++        x,
++        out,
++        total_rows,
++        D=head_dim,
++        BLOCK_ROWS=block_rows,
++        num_warps=4 if head_dim >= 256 else 2,
++    )
++    return out
++
++
++def fake_quant_compressed_kv_pair_triton(
++    k: torch.Tensor, v: torch.Tensor, head_dim: int = 256
++) -> tuple[torch.Tensor, torch.Tensor]:
++    """Single-launch paired K+V bit-exact Triton FP4 fake-quant round-trip."""
++    assert k.is_cuda and v.is_cuda and k.is_contiguous() and v.is_contiguous()
++    assert k.shape == v.shape and k.dtype == v.dtype
++    assert head_dim % 16 == 0 and (head_dim & (head_dim - 1)) == 0
++    assert k.numel() % head_dim == 0
++    out_k = torch.empty_like(k)
++    out_v = torch.empty_like(v)
++    total_rows = k.numel() // head_dim
++    if total_rows == 0:
++        return out_k, out_v
++    block_rows = 4 if total_rows >= 256 else 1
++    _fake_quant_compressed_kv_pair_kernel[(triton.cdiv(total_rows, block_rows), 2)](
++        k,
++        v,
++        out_k,
++        out_v,
++        total_rows,
++        D=head_dim,
++        BLOCK_ROWS=block_rows,
++        num_warps=4 if head_dim >= 256 else 2,
++    )
++    return out_k, out_v
+diff --git a/python/sglang/srt/environ.py b/python/sglang/srt/environ.py
+index 31ef19b3..cbae3b9d 100644
+--- a/python/sglang/srt/environ.py
++++ b/python/sglang/srt/environ.py
+@@ -331,6 +331,8 @@ class Envs:
+     # compressed blocks across adjacent query rows (MR = 2*8 = 16 fills 100% of
+     # CDNA2 16-row MFMA and cuts K/V HBM reads by ~45%).
+     SGLANG_QSA_HIP_UNION_PREFILL = EnvBool(True)
++    # Bit-exact Triton FP4 fake-quant round-trip for Qwen4 compressed KV on HIP.
++    SGLANG_QWEN4_TRITON_KV_FP4_FQ = EnvBool(True)
+     SGLANG_QSA_FP4_KV_NATIVE_DECODE = EnvBool(True)
+     # --ple-offload-backend file: where the sparse, file-backed PLE table lives
+     # (deterministic name, reused across restarts), whether prefill-sized
+diff --git a/python/sglang/srt/layers/rotary_embedding/mrope.py b/python/sglang/srt/layers/rotary_embedding/mrope.py
+index 603b8793..add16e11 100644
+--- a/python/sglang/srt/layers/rotary_embedding/mrope.py
++++ b/python/sglang/srt/layers/rotary_embedding/mrope.py
+@@ -260,6 +260,16 @@ class MRotaryEmbedding(RotaryEmbedding):
+         self._match_cos_sin_cache_dtype(query)
+         if positions.ndim == 2 and self.mrope_section:
+             return self.forward_triton(positions, query, key)
++        if (
++            _is_hip
++            and self.mrope_section
++            and fused_set_kv_buffer_arg is None
++            and positions.ndim == 1
++            and positions.is_contiguous()
++            and query.ndim == 2
++            and key.ndim == 2
++        ):
++            return self.forward_triton(positions.unsqueeze(0).expand(3, -1), query, key)
+         return self.forward_native(positions, query, key, fused_set_kv_buffer_arg)
+ 
+     def forward_triton(
+diff --git a/python/sglang/srt/models/qwen4_exp.py b/python/sglang/srt/models/qwen4_exp.py
+index e458c4c6..5c7b3e7d 100644
+--- a/python/sglang/srt/models/qwen4_exp.py
++++ b/python/sglang/srt/models/qwen4_exp.py
+@@ -16,7 +16,11 @@ import triton.language as tl
+ from torch import nn
+ 
+ from sglang.kernels.ops.elementwise.elementwise import fused_sigmoid_mul
+-from sglang.kernels.ops.quantization.fp4_fake_quant import fake_quant_compressed_kv
++from sglang.kernels.ops.quantization.fp4_fake_quant import (
++    fake_quant_compressed_kv,
++    fake_quant_compressed_kv_pair_triton,
++    fake_quant_compressed_kv_triton,
++)
+ from sglang.srt.configs.qwen4_exp import (
+     QWEN4_MODEL_TYPES,
+     Qwen4ExpConfig,
+@@ -1611,7 +1615,6 @@ class Qwen4ExpPLELayer(nn.Module):
+ 
+         fused_gate_reduce = (
+             self.ple_embedding.enable_ple_fusion
+-            and batch.mode.is_target_verify()
+             and can_fuse_qwen4_gate_reduce(key_normed, query_normed, value)
+         )
+         if fused_gate_reduce:
+@@ -1733,6 +1736,16 @@ def _fused_kv_fp4_supported(x: torch.Tensor, head_dim: int) -> bool:
+ 
+ def _kv_fp4_round_trip(x: torch.Tensor, head_dim: int) -> torch.Tensor:
+     if not _fused_kv_fp4_supported(x, head_dim):
++        if (
++            is_hip()
++            and envs.SGLANG_QWEN4_TRITON_KV_FP4_FQ.get()
++            and x.is_cuda
++            and x.is_contiguous()
++            and head_dim % 16 == 0
++            and (head_dim & (head_dim - 1)) == 0
++            and x.numel() % head_dim == 0
++        ):
++            return fake_quant_compressed_kv_triton(x, head_dim)
+         return fake_quant_compressed_kv(x)
+     from sglang.kernels.ops.attention.dsv4.fp4_rope_fake_quant import (
+         rope_tail_fake_quant_fp4,
+@@ -2270,8 +2283,24 @@ class Qwen4ExpAttentionDecoderLayer(
+             forward_batch=forward_batch,
+         )
+         if self.kv_fp4_quant:
+-            k = _kv_fp4_round_trip(k, self.head_dim)
+-            v = _kv_fp4_round_trip(v, self.head_dim)
++            if (
++                is_hip()
++                and not is_gfx95_supported()
++                and envs.SGLANG_QWEN4_TRITON_KV_FP4_FQ.get()
++                and k.is_cuda
++                and v.is_cuda
++                and k.shape == v.shape
++                and k.dtype == v.dtype
++                and k.is_contiguous()
++                and v.is_contiguous()
++                and self.head_dim % 16 == 0
++                and (self.head_dim & (self.head_dim - 1)) == 0
++                and k.numel() % self.head_dim == 0
++            ):
++                k, v = fake_quant_compressed_kv_pair_triton(k, v, self.head_dim)
++            else:
++                k = _kv_fp4_round_trip(k, self.head_dim)
++                v = _kv_fp4_round_trip(v, self.head_dim)
+ 
+         if overlap_indexer:
+             with torch.cuda.stream(self.alt_stream):
+-- 
+2.43.0
+

@@ -74,9 +74,18 @@
 
 ## RadixArk
 
-模型：<https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2>
+模型：<https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2>（revision `162f0a55c9d0649a91eaf7d4514df15f6c5c95c8`）
 
-使用到的部分：DFlash2 草案的模型卡、target taps、verify width 和 accept 数据。当前只作为评估材料，没有接入推理路径。
+使用到的部分：官方 Qwen4-35B-A3B DFlash2 草稿权重（`block_size=8`、target taps `[19,23,27,31,35]`），已于 2026-12-08 归档至模型库 `RadixArk-Qwen4-35B-A3B-DFlash2-draft`，并在 SGLang ROCm 10.2 `gfx90a` 上实现全量 Target/Draft CUDA Graph 推理与 1M 原生 BF16 KV 共存。
+
+## SGLang
+
+仓库：<https://github.com/sgl-project/sglang>
+
+使用到的部分：
+- Qwen4 Day-0 支持（[PR #55182](https://github.com/sgl-project/sglang/pull/55182)，内置 RadixArk DFlash2 target taps）；
+- AMD ROCm 纯 Triton 算子参考与移植：[PR #55190](https://github.com/sgl-project/sglang/pull/55190)（QSA Split-K）、[PR #55191](https://github.com/sgl-project/sglang/pull/55191)（HC 融合）、[PR #55192](https://github.com/sgl-project/sglang/pull/55192)（1-D M-RoPE）、[PR #55858](https://github.com/sgl-project/sglang/pull/55858)（PLE gate）、[PR #55399](https://github.com/sgl-project/sglang/pull/55399)（DFlash2 `conv+RMSNorm` 融合）；
+- QSA 量化 KV 边界参考：[PR #37798](https://github.com/sgl-project/sglang/pull/37798)。
 
 ## 其他
 

@@ -1,0 +1,427 @@
+From 916d732eadf16bdc7b0ef667b9a7d51b19a610fb Mon Sep 17 00:00:00 2001
+From: mi210-agent <mi210-agent@homelab.local>
+Date: Tue, 8 Dec 2026 04:43:36 +0000
+Subject: [PATCH 04/12] perf(mi210/moe): use int32 MFMA accumulator for
+ per-channel int8 W8A8 MoE + MI210 triton 3.9.0 dual up/down configs (+13.1%
+ 256K prefill, +2.6% decode)
+
+---
+ .../ops/moe/fused_moe_triton_kernels.py       |  14 +-
+ ...type=int8_w8a8,per_channel_quant=True.json | 178 ++++++++++++++++++
+ ...int8_w8a8,per_channel_quant=True_down.json | 178 ++++++++++++++++++
+ 3 files changed, 368 insertions(+), 2 deletions(-)
+ create mode 100644 python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_9_0/E=256,N=512,device_name=AMD_Instinct_MI210,dtype=int8_w8a8,per_channel_quant=True.json
+ create mode 100644 python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_9_0/E=256,N=512,device_name=AMD_Instinct_MI210,dtype=int8_w8a8,per_channel_quant=True_down.json
+
+diff --git a/python/sglang/kernels/ops/moe/fused_moe_triton_kernels.py b/python/sglang/kernels/ops/moe/fused_moe_triton_kernels.py
+index 0ca375ca..dfdb02d2 100644
+--- a/python/sglang/kernels/ops/moe/fused_moe_triton_kernels.py
++++ b/python/sglang/kernels/ops/moe/fused_moe_triton_kernels.py
+@@ -540,7 +540,12 @@ def fused_moe_kernel(
+     # We accumulate into a `[BLOCK_SIZE_M, BLOCK_SIZE_N]` block
+     # of fp32 values for higher accuracy.
+     # `accumulator` will be converted back to fp16 after the loop.
+-    if swap_ab:
++    if use_int8_w8a8 and (group_k == 0 or group_n == 0):
++        if swap_ab:
++            accumulator = tl.zeros((BLOCK_SIZE_N, BLOCK_SIZE_M), dtype=tl.int32)
++        else:
++            accumulator = tl.zeros((BLOCK_SIZE_M, BLOCK_SIZE_N), dtype=tl.int32)
++    elif swap_ab:
+         accumulator = tl.zeros((BLOCK_SIZE_N, BLOCK_SIZE_M), dtype=tl.float32)
+     else:
+         accumulator = tl.zeros((BLOCK_SIZE_M, BLOCK_SIZE_N), dtype=tl.float32)
+@@ -600,6 +605,8 @@ def fused_moe_kernel(
+                     if swap_ab:
+                         a, b = tl.trans(b, (1, 0)), tl.trans(a, (1, 0))
+                     accumulator = tl.dot(a, b, acc=accumulator)
++                elif use_int8_w8a8:
++                    accumulator = tl.dot(a, b, acc=accumulator)
+                 else:
+                     accumulator += tl.dot(a, b)
+         else:
+@@ -617,7 +624,10 @@ def fused_moe_kernel(
+         accumulator *= b_scale
+     elif use_fp8_w8a8 or use_int8_w8a8:
+         if group_k == 0 or group_n == 0:
+-            accumulator *= a_scale * b_scale
++            if use_int8_w8a8:
++                accumulator = accumulator.to(tl.float32) * (a_scale * b_scale)
++            else:
++                accumulator *= a_scale * b_scale
+ 
+     if bias_ptr is not None:
+         accumulator += bias
+diff --git a/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_9_0/E=256,N=512,device_name=AMD_Instinct_MI210,dtype=int8_w8a8,per_channel_quant=True.json b/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_9_0/E=256,N=512,device_name=AMD_Instinct_MI210,dtype=int8_w8a8,per_channel_quant=True.json
+new file mode 100644
+index 00000000..515a72be
+--- /dev/null
++++ b/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_9_0/E=256,N=512,device_name=AMD_Instinct_MI210,dtype=int8_w8a8,per_channel_quant=True.json
+@@ -0,0 +1,178 @@
++{
++  "1": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 2,
++    "waves_per_eu": 0,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "2": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 2,
++    "waves_per_eu": 4,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "3": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 128,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 2,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "4": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 128,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 2,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "5": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 2,
++    "waves_per_eu": 0,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "8": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 4,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "16": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 2,
++    "waves_per_eu": 0,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "32": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 0,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "64": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 2,
++    "waves_per_eu": 4,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "128": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 4,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "256": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 4,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "512": {
++    "BLOCK_SIZE_M": 32,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 4,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "1024": {
++    "BLOCK_SIZE_M": 32,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 4,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "2048": {
++    "BLOCK_SIZE_M": 64,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 8,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 4,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "4096": {
++    "BLOCK_SIZE_M": 64,
++    "BLOCK_SIZE_N": 128,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 8,
++    "num_warps": 8,
++    "num_stages": 1,
++    "waves_per_eu": 1,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "8192": {
++    "BLOCK_SIZE_M": 64,
++    "BLOCK_SIZE_N": 128,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 8,
++    "num_warps": 8,
++    "num_stages": 1,
++    "waves_per_eu": 0,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  }
++}
+\ No newline at end of file
+diff --git a/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_9_0/E=256,N=512,device_name=AMD_Instinct_MI210,dtype=int8_w8a8,per_channel_quant=True_down.json b/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_9_0/E=256,N=512,device_name=AMD_Instinct_MI210,dtype=int8_w8a8,per_channel_quant=True_down.json
+new file mode 100644
+index 00000000..6443d635
+--- /dev/null
++++ b/python/sglang/srt/layers/moe/moe_runner/triton_utils/configs/triton_3_9_0/E=256,N=512,device_name=AMD_Instinct_MI210,dtype=int8_w8a8,per_channel_quant=True_down.json
+@@ -0,0 +1,178 @@
++{
++  "1": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 32,
++    "BLOCK_SIZE_K": 128,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 2,
++    "num_stages": 2,
++    "waves_per_eu": 4,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 1
++  },
++  "2": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 4,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "3": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 4,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "4": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 4,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "5": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 0,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "8": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 4,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "16": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 0,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "32": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 0,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "64": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 4,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "128": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 0,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "256": {
++    "BLOCK_SIZE_M": 16,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 0,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "512": {
++    "BLOCK_SIZE_M": 32,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 4,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "1024": {
++    "BLOCK_SIZE_M": 32,
++    "BLOCK_SIZE_N": 64,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 1,
++    "num_warps": 4,
++    "num_stages": 1,
++    "waves_per_eu": 0,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "2048": {
++    "BLOCK_SIZE_M": 64,
++    "BLOCK_SIZE_N": 128,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 8,
++    "num_warps": 8,
++    "num_stages": 1,
++    "waves_per_eu": 1,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "4096": {
++    "BLOCK_SIZE_M": 64,
++    "BLOCK_SIZE_N": 128,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 8,
++    "num_warps": 8,
++    "num_stages": 1,
++    "waves_per_eu": 1,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  },
++  "8192": {
++    "BLOCK_SIZE_M": 64,
++    "BLOCK_SIZE_N": 128,
++    "BLOCK_SIZE_K": 256,
++    "GROUP_SIZE_M": 8,
++    "num_warps": 8,
++    "num_stages": 1,
++    "waves_per_eu": 1,
++    "matrix_instr_nonkdim": 16,
++    "kpack": 2
++  }
++}
+\ No newline at end of file
+-- 
+2.43.0
+

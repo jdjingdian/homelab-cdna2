@@ -1,0 +1,135 @@
+From 87387ccb0e14c8e86d3f8904a0665d12ecf3366d Mon Sep 17 00:00:00 2001
+From: mi210-agent <mi210-agent@homelab.local>
+Date: Tue, 8 Dec 2026 10:15:45 +0000
+Subject: [PATCH 12/12] P2-R4: Unlock DFlash2 (block_size=8) with full
+ target+draft CUDA Graphs, Triton verify sampling, and fused grouped
+ conv+RMSNorm on gfx90a
+
+---
+ .../kernels/ops/speculative/verify_sampling.py |  2 +-
+ .../srt/layers/attention/triton_backend.py     |  2 +-
+ python/sglang/srt/models/dflash.py             | 18 ++++++++++--------
+ .../sglang/srt/speculative/dflash_worker_v2.py |  8 ++++----
+ 4 files changed, 16 insertions(+), 14 deletions(-)
+
+diff --git a/python/sglang/kernels/ops/speculative/verify_sampling.py b/python/sglang/kernels/ops/speculative/verify_sampling.py
+index bab308e6..3e93d58d 100644
+--- a/python/sglang/kernels/ops/speculative/verify_sampling.py
++++ b/python/sglang/kernels/ops/speculative/verify_sampling.py
+@@ -25,7 +25,7 @@ else:
+         from sglang.kernels.ops.speculative.sampling import (
+             tree_speculative_sampling_target_only,
+         )
+-    elif is_hip() and is_gfx95_supported():
++    elif is_hip():
+         # Triton port of the CUDA kernel above, same operands and results.
+         from sglang.kernels.ops.speculative.target_only_sampling import (
+             tree_speculative_sampling_target_only_triton,
+diff --git a/python/sglang/srt/layers/attention/triton_backend.py b/python/sglang/srt/layers/attention/triton_backend.py
+index b591f788..ea0a7973 100644
+--- a/python/sglang/srt/layers/attention/triton_backend.py
++++ b/python/sglang/srt/layers/attention/triton_backend.py
+@@ -301,7 +301,7 @@ class TritonAttnBackend(AttentionBackend):
+             is_hip=_is_hip,
+         )
+         self.dcp_rank = get_parallel().attn_dcp_rank if self.dcp_size > 1 else 0
+-        if is_gfx95_supported() and model_runner.is_draft_worker:
++        if _is_hip and model_runner.is_draft_worker:
+             from sglang.srt.layers.attention.triton_draft_hip import init_draft_backend
+ 
+             init_draft_backend(self, model_runner)
+diff --git a/python/sglang/srt/models/dflash.py b/python/sglang/srt/models/dflash.py
+index 5a88623f..f688bedd 100644
+--- a/python/sglang/srt/models/dflash.py
++++ b/python/sglang/srt/models/dflash.py
+@@ -102,6 +102,12 @@ def _gfx1250_try_gfx95():
+ 
+ 
+ _muse_gfx95_like = _is_gfx95 or (is_hip() and _gfx1250_try_gfx95())
++if is_hip():
++    from sglang.kernels.ops.speculative.dflash_grouped_conv import (
++        conv_applies,
++        conv_finish_add_rmsnorm,
++        conv_prepare,
++    )
+ if _muse_gfx95_like:
+     from sglang.kernels.ops.gemm.bf16_tiled_small_m_gemm import (
+         rowmajor_gemm,
+@@ -113,11 +119,7 @@ if _muse_gfx95_like:
+         merge_candidates,
+         topk_packed,
+     )
+-    from sglang.kernels.ops.speculative.dflash_grouped_conv import (
+-        conv_applies,
+-        conv_finish_add_rmsnorm,
+-        conv_prepare,
+-    )
++    pass
+ 
+ # MI355X, TP4 Muse Spark draft (SGLANG_ROCM_MUSE_DFLASH_DENSE): the QKV [2560, 8192], MLP down [8192, 7168] and
+ # gate/up [14336, 8192] weights on the row-major split-K GEMM at the widths it is tuned for (the ROW_MAJOR table);
+@@ -960,7 +962,7 @@ class DFlashGroupedConv(nn.Module):
+         )
+         # MI355X (SGLANG_ROCM_MUSE_DFLASH_FUSED_CONV): the projection's row-major split-K partials are summed inside the
+         # input convolution kernel, and the output convolution runs inside the next residual add + RMSNorm.
+-        self.fused = _muse_gfx95_like and envs.SGLANG_ROCM_MUSE_DFLASH_FUSED_CONV.get()
++        self.fused = is_hip() and envs.SGLANG_ROCM_MUSE_DFLASH_FUSED_CONV.get()
+ 
+     def _fused_applies(self, hidden_states: torch.Tensor) -> bool:
+         return self.fused and conv_applies(
+@@ -972,7 +974,7 @@ class DFlashGroupedConv(nn.Module):
+ 
+     def _convolve(self, hidden_states, delta, side: int) -> torch.Tensor:
+         # NVIDIA only: the Triton kernel is not validated on ROCm.
+-        if _is_cuda and hidden_states.is_cuda and hidden_states.dim() == 2:
++        if (_is_cuda or is_hip()) and hidden_states.is_cuda and hidden_states.dim() == 2:
+             return dflash_grouped_conv(
+                 hidden_states=hidden_states,
+                 delta=delta,
+@@ -999,7 +1001,7 @@ class DFlashGroupedConv(nn.Module):
+     def prepare(self, hidden_states: torch.Tensor):
+         if self._fused_applies(hidden_states):
+             weight = self.kernel_projection.weight
+-            if rowmajor_gemm_applies(hidden_states, weight):
++            if _muse_gfx95_like and rowmajor_gemm_applies(hidden_states, weight):
+                 projection = rowmajor_gemm_partials(hidden_states, weight)
+             else:
+                 projection = self.kernel_projection(hidden_states)[0]
+diff --git a/python/sglang/srt/speculative/dflash_worker_v2.py b/python/sglang/srt/speculative/dflash_worker_v2.py
+index ffbd3722..08f3e1c3 100644
+--- a/python/sglang/srt/speculative/dflash_worker_v2.py
++++ b/python/sglang/srt/speculative/dflash_worker_v2.py
+@@ -768,10 +768,10 @@ class DFlashWorkerV2(BaseSpecWorker):
+         self._aux_graphs = {}
+         self._mamba_commit_buffers = None
+         self._use_commit_metadata = (
+-            is_cuda() and envs.SGLANG_OPT_DFLASH_COMMIT_METADATA.get()
++            (is_cuda() or is_hip()) and envs.SGLANG_OPT_DFLASH_COMMIT_METADATA.get()
+         )
+         self._use_aux_graph = (
+-            is_cuda()
++            (is_cuda() or is_hip())
+             and get_exec().graph.cuda_graph_config.decode.backend != Backend.DISABLED
+             and self.lilicorr is None
+             and envs.SGLANG_OPT_DFLASH_AUX_GRAPH.get()
+@@ -1054,7 +1054,7 @@ class DFlashWorkerV2(BaseSpecWorker):
+                         "Disable DFLASH draft cuda graph because dp attention "
+                         "is enabled (draft runs eager)."
+                     )
+-            if (is_cuda() or is_gfx95_supported()) and capture_decode_cuda_graph:
++            if (is_cuda() or is_hip()) and capture_decode_cuda_graph:
+                 available_mem = self._tp_sync.available_memory_gb(
+                     SpecTpSyncSite.DFLASH_MEM,
+                     self.device,
+@@ -1140,7 +1140,7 @@ class DFlashWorkerV2(BaseSpecWorker):
+         # gfx950 prewarms the sampler without graph-pool borrowing; KV is sized before capture.
+         if (
+             not self._hosts_draft
+-            or not (is_cuda() or is_gfx95_supported())
++            or not (is_cuda() or is_hip())
+             or not is_dflash_sampling_verify_available()
+         ):
+             return self.model_runner.prewarm_sampling()
+-- 
+2.43.0
+
