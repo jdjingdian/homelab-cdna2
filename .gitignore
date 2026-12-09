@@ -9,3 +9,10 @@ venv/
 *.log
 .DS_Store
 results/raw/
+eval/*/results/*/kl_raw.jsonl
+eval/*/results/*/_opencode_mi210_eval.json
+eval/*/results/*/evalscope/*/predictions/
+eval/*/results/*/evalscope/*/reviews/
+eval/*/results/*/evalscope/*/logs/
+eval/*/results/*/evalscope/*/reports/report.html
+

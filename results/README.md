@@ -27,3 +27,4 @@
 | [2026-12-08-qwen4-sglang-rocm102-phase1-and-power.md](2026-12-08-qwen4-sglang-rocm102-phase1-and-power.md) | SGLang ROCm 10.2 Phase 1（6 轮优化 + 1M 实测 + 160–300W 满扇散热留档） |
 | [2026-12-08-qwen4-sglang-megamoe-mixed-dflash2.md](2026-12-08-qwen4-sglang-megamoe-mixed-dflash2.md) | SGLang ROCm 10.2 Phase 2（Mega MoE + 混合 INT4/INT8 + `gfx90a` DFlash2 + 1M 原生 BF16 KV 共存） |
 | [2026-12-08-qwen4-kv-quant-roi.md](2026-12-08-qwen4-kv-quant-roi.md) | MI210 QSA KV Cache 量化定量 ROI 分析（原生 BF16 最优，FP8/INT8 NO-GO） |
+| [2026-12-09-qwen4-w8a8-vs-moe4-quality-ab.md](2026-12-09-qwen4-w8a8-vs-moe4-quality-ab.md) | **`W8A8-INT8` vs `MoE4-Dense8`（+DFlash2）964 题四支柱质量与吞吐 A/B 选型报告**（含 KL/EvalScope McNemar/250K RULER/OpenCode 双盲裁判与 4,039 batch 日志统计） |

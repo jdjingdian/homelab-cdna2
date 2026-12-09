@@ -1,0 +1,165 @@
+agent_config: null
+analysis_report: false
+api_key: '**********'
+api_url: http://127.0.0.1:30000/v1
+chat_template: null
+collect_perf: true
+dataset_args: {}
+dataset_dir: /home/magicdian/.cache/modelscope/hub/datasets
+dataset_hub: modelscope
+datasets:
+- ceval
+debug: false
+dry_run: false
+enable_progress_tracker: false
+eval_backend: Native
+eval_batch_size: 4
+eval_config: null
+eval_type: openai_api
+evalscope_version: 1.15.1
+evaluation_identity:
+  benchmarks:
+    ceval:
+      cache_source: null
+      evaluation_version: v1.1
+      fingerprint: sha256:bc72cb13b4cc9578727407653b3399c0cd13c4406efe4d665c5108c6cde41b56
+      review_pending: false
+  schema_version: 1
+generation_config:
+  batch_size: 4
+  max_tokens: 4096
+  seed: 42
+  temperature: 0.0
+  timeout: 600.0
+  top_p: 1.0
+ignore_errors: false
+judge:
+  aggregation: mean
+  contract:
+    prompt_template: null
+    score_mapping: null
+    score_type: pattern
+    system_prompt: null
+  min_valid_judges: 1
+  models: []
+  position_swap: auto
+  repeats: 1
+  strategy: auto
+limit: 3
+model: Qwen4-35B-A3B
+model_args: {}
+model_id: Qwen4-35B-A3B
+model_task: text_generation
+no_timestamp: true
+repeats: 1
+rerun_review: false
+resolved_benchmarks:
+  ceval:
+    aggregation: mean
+    answer_parser_version: v1.1
+    dataset_hub: modelscope
+    dataset_id: evalscope/ceval
+    dataset_revision: null
+    default_subset: default
+    dependencies: {}
+    eval_split: val
+    extra_params: {}
+    few_shot_num: 5
+    few_shot_prompt_template: '以下是一些示例问题：
+
+
+      {fewshot}
+
+
+      '
+    few_shot_random: false
+    filters: null
+    max_image_bytes: null
+    metric_list:
+    - accuracy
+    name: ceval
+    primary_metric: null
+    prompt_template: '以下是中国关于{subject}的单项选择题，请选出其中的正确答案。你的回答的最后一行应该是这样的格式："答案：[LETTER]"（不带引号），其中
+      [LETTER] 是 A、B、C、D 中的一个。
+
+
+      问题：{question}
+
+      选项：
+
+      {choices}
+
+      '
+    query_template: null
+    sandbox_config: {}
+    shuffle: false
+    shuffle_choices: false
+    subset_list:
+    - computer_network
+    - operating_system
+    - computer_architecture
+    - college_programming
+    - college_physics
+    - college_chemistry
+    - advanced_mathematics
+    - probability_and_statistics
+    - discrete_mathematics
+    - electrical_engineer
+    - metrology_engineer
+    - high_school_mathematics
+    - high_school_physics
+    - high_school_chemistry
+    - high_school_biology
+    - middle_school_mathematics
+    - middle_school_biology
+    - middle_school_physics
+    - middle_school_chemistry
+    - veterinary_medicine
+    - college_economics
+    - business_administration
+    - marxism
+    - mao_zedong_thought
+    - education_science
+    - teacher_qualification
+    - high_school_politics
+    - high_school_geography
+    - middle_school_politics
+    - middle_school_geography
+    - modern_chinese_history
+    - ideological_and_moral_cultivation
+    - logic
+    - law
+    - chinese_language_and_literature
+    - art_studies
+    - professional_tour_guide
+    - legal_professional
+    - high_school_chinese
+    - high_school_history
+    - middle_school_history
+    - civil_servant
+    - sports_science
+    - plant_protection
+    - basic_medicine
+    - clinical_medicine
+    - urban_and_rural_planner
+    - accountant
+    - fire_engineer
+    - environmental_impact_assessment_engineer
+    - tax_accountant
+    - physician
+    system_prompt: null
+    train_split: dev
+sandbox:
+  default_config: {}
+  enabled: false
+  engine: docker
+  manager_config: {}
+  pool_size: null
+sandbox_manager_config: {}
+sandbox_type: docker
+seed: 42
+stream: null
+timeout: 600.0
+use_cache: null
+use_sandbox: false
+work_dir: /mnt/qnap/llm-resources/mi210-sglang-work/eval-ab/moe4/evalscope/ceval

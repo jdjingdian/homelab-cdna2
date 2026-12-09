@@ -1,0 +1,288 @@
+{
+    "schema_version": 2,
+    "name": "Qwen4-35B-A3B@math_500",
+    "dataset_name": "math_500",
+    "dataset_pretty_name": "MATH-500",
+    "dataset_description": "\n## Overview\n\nMATH-500 is a curated subset of 500 problems from the MATH benchmark, designed to evaluate the mathematical reasoning capabilities of language models. It covers five difficulty levels across various mathematical topics including algebra, geometry, number theory, and calculus.\n\n## Task Description\n\n- **Task Type**: Mathematical Problem Solving\n- **Input**: Mathematical problem statement\n- **Output**: Step-by-step solution with final numerical answer\n- **Difficulty Levels**: Level 1 (easiest) to Level 5 (hardest)\n\n## Key Features\n\n- 500 carefully selected problems from the full MATH dataset\n- Five difficulty levels for fine-grained evaluation\n- Problems cover algebra, geometry, number theory, probability, and more\n- Each problem includes a reference solution\n- Designed for efficient yet comprehensive math evaluation\n\n## Evaluation Notes\n\n- Default configuration uses **0-shot** evaluation\n- Answers should be formatted within `\\boxed{}` for proper extraction\n- Numeric equivalence checking for answer comparison\n- Results can be broken down by difficulty level\n- Commonly used for math reasoning benchmarking due to manageable size\n",
+    "model_name": "Qwen4-35B-A3B",
+    "metrics": [
+        {
+            "identity": {
+                "name": "accuracy",
+                "aggregation": "mean",
+                "dimensions": {}
+            },
+            "legacy_name": null,
+            "num": 433,
+            "num_correct": 420,
+            "score": 0.97,
+            "macro_score": 0.97,
+            "categories": [
+                {
+                    "name": [
+                        "default"
+                    ],
+                    "num": 433,
+                    "num_correct": 420,
+                    "score": 0.97,
+                    "macro_score": 0.9736,
+                    "subsets": [
+                        {
+                            "name": "Level 1",
+                            "score": 1.0,
+                            "num": 43,
+                            "num_correct": 43,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "Level 2",
+                            "score": 0.9778,
+                            "num": 90,
+                            "num_correct": 88,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "Level 3",
+                            "score": 0.97,
+                            "num": 100,
+                            "num_correct": 97,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "Level 4",
+                            "score": 0.98,
+                            "num": 100,
+                            "num_correct": 98,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "Level 5",
+                            "score": 0.94,
+                            "num": 100,
+                            "num_correct": 94,
+                            "metadata": null,
+                            "is_aggregate": false
+                        }
+                    ]
+                }
+            ],
+            "semantics": {
+                "semantic_id": "quality.accuracy.ratio",
+                "metric_name": "Accuracy",
+                "display_name": null,
+                "kind": "quality",
+                "direction": "higher_is_better",
+                "raw_unit": null,
+                "value_range": {
+                    "min": 0.0,
+                    "max": 1.0
+                },
+                "display_kind": "percent",
+                "display_multiplier": 100.0,
+                "display_unit": "%",
+                "display_precision": 1
+            }
+        }
+    ],
+    "analysis": "N/A",
+    "perf_metrics": {
+        "summary": {
+            "n_samples": 433,
+            "latency": {
+                "mean": 21.613899,
+                "std": 35.496249,
+                "min": 3.031281,
+                "25%": 7.75597,
+                "50%": 11.543239,
+                "75%": 19.804543,
+                "90%": 36.370188,
+                "99%": 214.463666,
+                "max": 303.151272
+            },
+            "throughput": {
+                "avg_output_tps": 41.09,
+                "avg_req_ps": 0.0463
+            },
+            "usage": {
+                "input_tokens": {
+                    "mean": 110.166282,
+                    "std": 84.243667,
+                    "min": 46.0,
+                    "25%": 70.0,
+                    "50%": 87.0,
+                    "75%": 115.0,
+                    "90%": 181.8,
+                    "99%": 402.36,
+                    "max": 869.0
+                },
+                "output_tokens": {
+                    "mean": 888.13164,
+                    "std": 1236.384231,
+                    "min": 163.0,
+                    "25%": 352.0,
+                    "50%": 517.0,
+                    "75%": 880.0,
+                    "90%": 1562.0,
+                    "99%": 8007.04,
+                    "max": 8192.0
+                },
+                "total_tokens": {
+                    "mean": 998.297921,
+                    "std": 1264.255425,
+                    "min": 220.0,
+                    "25%": 439.0,
+                    "50%": 610.0,
+                    "75%": 972.0,
+                    "90%": 1709.8,
+                    "99%": 8163.28,
+                    "max": 8491.0
+                },
+                "total_input_tokens": 47702,
+                "total_output_tokens": 384561,
+                "total_tokens_count": 432263
+            }
+        },
+        "coverage": {
+            "requests_with_metrics": 433,
+            "total_requests": 433
+        },
+        "metric_semantics": {
+            "n_samples": {
+                "semantic_id": "diagnostic.count.items",
+                "metric_name": "Samples",
+                "display_name": null,
+                "kind": "diagnostic",
+                "direction": "none",
+                "raw_unit": null,
+                "value_range": null,
+                "display_kind": "number",
+                "display_multiplier": null,
+                "display_unit": null,
+                "display_precision": 0
+            },
+            "latency": {
+                "semantic_id": "perf.latency.seconds",
+                "metric_name": "Latency",
+                "display_name": null,
+                "kind": "quality",
+                "direction": "lower_is_better",
+                "raw_unit": "s",
+                "value_range": null,
+                "display_kind": "number",
+                "display_multiplier": null,
+                "display_unit": "s",
+                "display_precision": 3
+            },
+            "throughput.avg_output_tps": {
+                "semantic_id": "perf.throughput.tokens_per_second",
+                "metric_name": "Output Throughput",
+                "display_name": null,
+                "kind": "quality",
+                "direction": "higher_is_better",
+                "raw_unit": "tok/s",
+                "value_range": null,
+                "display_kind": "number",
+                "display_multiplier": null,
+                "display_unit": "tok/s",
+                "display_precision": 2
+            },
+            "throughput.avg_req_ps": {
+                "semantic_id": "perf.throughput.requests_per_second",
+                "metric_name": "Request Throughput",
+                "display_name": null,
+                "kind": "quality",
+                "direction": "higher_is_better",
+                "raw_unit": "req/s",
+                "value_range": null,
+                "display_kind": "number",
+                "display_multiplier": null,
+                "display_unit": "req/s",
+                "display_precision": 2
+            },
+            "usage.input_tokens": {
+                "semantic_id": "diagnostic.count.items",
+                "metric_name": "Input Tokens",
+                "display_name": null,
+                "kind": "diagnostic",
+                "direction": "none",
+                "raw_unit": null,
+                "value_range": null,
+                "display_kind": "number",
+                "display_multiplier": null,
+                "display_unit": null,
+                "display_precision": 0
+            },
+            "usage.output_tokens": {
+                "semantic_id": "diagnostic.count.items",
+                "metric_name": "Output Tokens",
+                "display_name": null,
+                "kind": "diagnostic",
+                "direction": "none",
+                "raw_unit": null,
+                "value_range": null,
+                "display_kind": "number",
+                "display_multiplier": null,
+                "display_unit": null,
+                "display_precision": 0
+            },
+            "usage.total_tokens": {
+                "semantic_id": "diagnostic.count.items",
+                "metric_name": "Total Tokens",
+                "display_name": null,
+                "kind": "diagnostic",
+                "direction": "none",
+                "raw_unit": null,
+                "value_range": null,
+                "display_kind": "number",
+                "display_multiplier": null,
+                "display_unit": null,
+                "display_precision": 0
+            }
+        }
+    },
+    "primary_metric_identity": {
+        "name": "accuracy",
+        "aggregation": "mean",
+        "dimensions": {}
+    },
+    "primary_metric_unavailable_reason": null,
+    "judge_summary": null,
+    "execution_summary": {
+        "requested": 433,
+        "succeeded": 433,
+        "errored": 0,
+        "incomplete": false,
+        "subsets": {
+            "Level 1": {
+                "requested": 43,
+                "succeeded": 43,
+                "errored": 0
+            },
+            "Level 2": {
+                "requested": 90,
+                "succeeded": 90,
+                "errored": 0
+            },
+            "Level 3": {
+                "requested": 100,
+                "succeeded": 100,
+                "errored": 0
+            },
+            "Level 4": {
+                "requested": 100,
+                "succeeded": 100,
+                "errored": 0
+            },
+            "Level 5": {
+                "requested": 100,
+                "succeeded": 100,
+                "errored": 0
+            }
+        }
+    },
+    "num": 433
+}

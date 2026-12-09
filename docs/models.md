@@ -44,7 +44,7 @@ Qwen4 GGUF 的 Q6/Q8/Q4 都在模型库里留档；本仓库的 vLLM 主路径�
 6. 新 `config.json` 使用 compressed-tensors `int-quantized`，`targets` 只匹配 `mlp.experts.*`，`ignore` 保持 attention/GDN/PLE/hyper-connection 等 BF16；
 7. 在 `text_config` 写 `ple_embedding_dtype: float8_e4m3fn`，让 vLLM 在全局 compressed-tensors 配置下仍选择 FP8 PLE。
 
-量化范围与官方 FP8 一致：只有 experts。这样做的原因是 gfx90a 有 int8 MFMA、没有 FP8 MFMA；MoE 是每 token 的主要权重流量，int8 能让 Triton fused MoE 走 int8 路径。单个 expert 的相对误差约 1.1%。本次只做了单 expert 误差和 4K 输出连贯性检查；系统质量评测（例如 GSM8K 子集、固定 prompt 的 FP8/W8A8 输出对比）还没有做，列入 [roadmap.md](roadmap.md)。
+量化范围与官方 FP8 一致：只有 experts。这样做的原因是 gfx90a 有 int8 MFMA、没有 FP8 MFMA；MoE 是每 token 的主要权重流量，int8 能让 Triton fused MoE 走 int8 路径。单个 expert 的相对误差约 1.1%。2026-12-09 已完成四支柱 964 题系统质量评测（见 [2026-12-09 A/B 报告](../results/2026-12-09-qwen4-w8a8-vs-moe4-quality-ab.md)），验证 W8A8 在 IFEval（非截断 79.7% vs 原版 FP8 79.8%）、MATH-500（97.9%）、HumanEval（96.3%）、C-Eval（91.0%）、250K RULER（100%）与 OpenCode（8/8 100%）上几乎无损。
 
 参考 manifest：[`models/manifests/local-Qwen4-35B-A3B-W8A8-INT8.manifest.toml`](../models/manifests/local-Qwen4-35B-A3B-W8A8-INT8.manifest.toml)。manifest 的 `note` 描述的是模型产物本身；本仓库的 vLLM 0.33 运行通过 overlay 把 config 改到 Qwen4Exp 族，见 [reproduce.md](reproduce.md)。
 

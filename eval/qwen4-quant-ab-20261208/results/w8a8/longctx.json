@@ -1,0 +1,73 @@
+{
+  "passed_count": 4,
+  "total": 4,
+  "avg_recall": 1.0,
+  "results": [
+    {
+      "id": "ruler_128k_4needle",
+      "passed": true,
+      "recall": 1.0,
+      "details": {
+        "North": true,
+        "East": true,
+        "South": true,
+        "West": true
+      },
+      "prompt_tokens": 124030,
+      "completion_tokens": 191,
+      "elapsed_s": 23.07,
+      "content": "```json\n{\n  \"North\": \"NORTH-7492-XK\",\n  \"East\": \"EAST-3185-QM\",\n  \"South\": \"SOUTH-9041-VP\",\n  \"West\": \"WEST-6628-ZR\"\n}\n```",
+      "reasoning_len_chars": 406
+    },
+    {
+      "id": "ruler_128k_aggregation",
+      "passed": true,
+      "recall": 1.0,
+      "details": {
+        "total_sum": true,
+        "max_department": true,
+        "max_value": true
+      },
+      "prompt_tokens": 124071,
+      "completion_tokens": 430,
+      "elapsed_s": 24.53,
+      "content": "```json\n{\"total_sum\": 62620, \"max_department\": \"Network-Fabric\", \"max_value\": 21940}\n```\n\n**Breakdown of the five QUARTERLY AUDIT ENTRY allocations:**\n\n| Department | Credits | Log ID |\n|---|---|---|\n| Compute-Core | 14,250 | Log-00265 |\n| Storage-Mesh | 8,730 | Log-00965 |\n| Network-Fabric | 21,940 | Log-01798 |\n| Kernel-Lab | 6,180 | Log-02532 |\n| Security-Ops | 11,520 | Log-03132 |\n\n- **Total sum:** 14,250 + 8,730 + 21,940 + 6,180 + 11,520 = **62,620**\n- **Maximum allocation:** **Network-Fabric** with **21,940** credits (smallest is Kernel-Lab at 6,180)",
+      "reasoning_len_chars": 269
+    },
+    {
+      "id": "ruler_256k_4needle",
+      "passed": true,
+      "recall": 1.0,
+      "details": {
+        "Orion": true,
+        "Vega": true,
+        "Lyra": true,
+        "Draco": true
+      },
+      "prompt_tokens": 249914,
+      "completion_tokens": 194,
+      "elapsed_s": 49.71,
+      "content": "```json\n{\n  \"Orion\": \"ORION-5829-LT\",\n  \"Vega\": \"VEGA-1947-CB\",\n  \"Lyra\": \"LYRA-8364-NF\",\n  \"Draco\": \"DRACO-4073-HJ\"\n}\n```",
+      "reasoning_len_chars": 339
+    },
+    {
+      "id": "ruler_256k_var_tracking",
+      "passed": true,
+      "recall": 1.0,
+      "details": {
+        "history_hits": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "final_ok": true
+      },
+      "prompt_tokens": 249968,
+      "completion_tokens": 259,
+      "elapsed_s": 50.24,
+      "content": "{\"history\": [\"EPOCH-ALPHA-101\", \"EPOCH-BETA-204\", \"EPOCH-GAMMA-309\", \"EPOCH-OMEGA-417\"], \"final_value\": \"EPOCH-OMEGA-417\"}",
+      "reasoning_len_chars": 559
+    }
+  ]
+}

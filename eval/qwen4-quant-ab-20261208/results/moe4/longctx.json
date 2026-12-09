@@ -1,0 +1,73 @@
+{
+  "passed_count": 4,
+  "total": 4,
+  "avg_recall": 1.0,
+  "results": [
+    {
+      "id": "ruler_128k_4needle",
+      "passed": true,
+      "recall": 1.0,
+      "details": {
+        "North": true,
+        "East": true,
+        "South": true,
+        "West": true
+      },
+      "prompt_tokens": 124030,
+      "completion_tokens": 166,
+      "elapsed_s": 19.34,
+      "content": "```json\n{\n  \"North\": \"NORTH-7492-XK\",\n  \"East\": \"EAST-3185-QM\",\n  \"South\": \"SOUTH-9041-VP\",\n  \"West\": \"WEST-6628-ZR\"\n}\n```",
+      "reasoning_len_chars": 288
+    },
+    {
+      "id": "ruler_128k_aggregation",
+      "passed": true,
+      "recall": 1.0,
+      "details": {
+        "total_sum": true,
+        "max_department": true,
+        "max_value": true
+      },
+      "prompt_tokens": 124071,
+      "completion_tokens": 387,
+      "elapsed_s": 19.99,
+      "content": "```json\n{\"total_sum\": 62620, \"max_department\": \"Network-Fabric\", \"max_value\": 21940}\n```\n\n**Breakdown of the five QUARTERLY AUDIT ENTRY lines found:**\n\n| Log ID | Department | Credits |\n|---|---|---|\n| Log-00265 | Compute-Core | 14,250 |\n| Log-00965 | Storage-Mesh | 8,730 |\n| Log-01798 | Network-Fabric | 21,940 |\n| Log-02532 | Kernel-Lab | 6,180 |\n| Log-03132 | Security-Ops | 11,520 |\n\nSum: 14,250 + 8,730 + 21,940 + 6,180 + 11,520 = **62,620**; maximum is **Network-Fabric** at **21,940**.",
+      "reasoning_len_chars": 234
+    },
+    {
+      "id": "ruler_256k_4needle",
+      "passed": true,
+      "recall": 1.0,
+      "details": {
+        "Orion": true,
+        "Vega": true,
+        "Lyra": true,
+        "Draco": true
+      },
+      "prompt_tokens": 249914,
+      "completion_tokens": 201,
+      "elapsed_s": 39.98,
+      "content": "```json\n{\n  \"Orion\": \"ORION-5829-LT\",\n  \"Vega\": \"VEGA-1947-CB\",\n  \"Lyra\": \"LYRA-8364-NF\",\n  \"Draco\": \"DRACO-4073-HJ\"\n}\n```",
+      "reasoning_len_chars": 376
+    },
+    {
+      "id": "ruler_256k_var_tracking",
+      "passed": true,
+      "recall": 1.0,
+      "details": {
+        "history_hits": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "final_ok": true
+      },
+      "prompt_tokens": 249968,
+      "completion_tokens": 492,
+      "elapsed_s": 41.36,
+      "content": "```json\n{\n  \"history\": [\n    \"EPOCH-ALPHA-101\",\n    \"EPOCH-BETA-204\",\n    \"EPOCH-GAMMA-309\",\n    \"EPOCH-OMEGA-417\"\n  ],\n  \"final_value\": \"EPOCH-OMEGA-417\"\n}\n```\n\n**Trace details:**\n\n| Revision | Location | Change |\n|---|---|---|\n| 1 | after Log-00805 | Set `PRIMARY_EPOCH_TAG` = \"EPOCH-ALPHA-101\" |\n| 2 | after Log-02552 | Override \"EPOCH-ALPHA-101\" → \"EPOCH-BETA-204\" |\n| 3 | after Log-04501 | Override \"EPOCH-BETA-204\" → \"EPOCH-GAMMA-309\" |\n| 4 (FINAL) | after Log-06114 | Override \"EPOCH-GAMMA-309\" → \"EPOCH-OMEGA-417\" |\n\nThe chain is consistent (each override's stated prior value matches the previous revision's result), so the final active value is **EPOCH-OMEGA-417**.",
+      "reasoning_len_chars": 478
+    }
+  ]
+}

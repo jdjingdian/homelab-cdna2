@@ -56,3 +56,16 @@ vLLM 0.33 调优收尾 + **SGLang ROCm 10.2（Phase 1 & Phase 2）**全栈突破
   - **轨道 C（解锁 `gfx90a` DFlash2 `block_size=8` 全量 CUDA Graph）**：接入 [`RadixArk-Qwen4-35B-A3B-DFlash2-draft`](models/manifests/RadixArk-Qwen4-35B-A3B-DFlash2-draft.model-source.md)，真实数学达 **`196–212 tok/s`**、代码 **`136.5 tok/s`**、英文散文 **`116.6–128.4 tok/s`**、结构化长文 **`250–318 tok/s`**；**历史性达成单卡 64 GiB 1M 原生 BF16 KV + DFlash2 零 OOM 共存**（`1,188,992` KV，`1,018,062` tok 双针 NIAH 全中，Decode **`94.8 tok/s`**，Peak VRAM **`60.44 GiB`**）；
   - **KV Cache 量化定量结案**：明确坚持原生 BF16 KV（FP8/INT8 均 NO-GO）。
 - 新增补丁、配置、转换脚本与评测报告：`patches/sglang-rocm102/0001..0012`、`configs/sglang/`、`scripts/convert_qwen4_fp8_to_moe4_dense8.py`、`scripts/sglang/`、`models/manifests/`（2 个新变体）、`results/2026-12-08-*.md`。
+
+## 0.5.0 — 2026-12-09
+
+上游 SGLang `main` 分叉迁移 + KV 扩容 + 四支柱量化质量与吞吐 A/B 最终选型 + 文档全历程重构：
+
+- **上游 `main` 追踪分支与新补丁（`0013`–`0014`）**：基于最新 `main`（`70a304dcfd`）建立 [`jdjingdian/sglang@mi210-gfx90a`](https://github.com/jdjingdian/sglang/tree/mi210-gfx90a)（`c79830bfaa`），补齐 QSA 多组 pending ring（`qsa_ring_size`）、Qwen4 `aux_hidden_states` 捕获、`quark` `use_aiter()` 保护与 `serving_chat.py` 的 `qwen4` `skip_special_tokens=False` 修复。
+- **256K 生产档 KV 扩容 +62%**：`--mem-fraction-static 0.89 --max-running-requests 4 --cuda-graph-max-bs-decode 4` 省出 `2.40 GiB` SSM 中间缓冲，使 `W8A8 + DFlash2` 原生 BF16 KV 从 `463,168` 增至 **`751,616` tokens**（`MoE4 + DFlash2` 达 **`1,403,648` tokens**）。
+- **964 题四支柱质量与吞吐 A/B 评测（`W8A8-INT8` vs `MoE4-Dense8`）**：
+  - 标准单轮榜与 250K RULER 统计无显著差异（964 题 `91.39%` vs `90.56%`, `McNemar p=0.358`；HumanEval `96.34%` 精确打平；非截断 IFEval `79.66%` 与原版 FP8 `79.8%` 持平）；
+  - 真实 OpenCode 8 仓库编码任务 **W8A8 `8/8 (100%, 708s @160W)` 完胜 MoE4 `6/8 (75%, 1,198s @200W)`**，外部双盲裁判（`deepseek/deepseek-v4-pro`）裁决 **W8A8 4 : MoE4 1 : TIE 3**；
+  - 4,039 Batch 解码日志抓出 `MoE4-Dense8` 在 `bs=4` DFlash2 (`M=32>8`) 下跌落全 256 专家整层反量化，吞吐仅 `112.4 tok/s`（慢于 W8A8 160W 的 `295.6 tok/s` 达 `2.63×`）；
+  - 正式锁定 **`W8A8-INT8 + DFlash2`** 为 256K / Agent / 并发 / HiCache 生产主力，**`MoE4-Dense8 + DFlash2`** 为单卡 1M 原生 BF16 KV 专职档。
+- 全面更新 `README.md`、`docs/performance.md`、`docs/architecture.md`、`docs/roadmap.md`、`docs/progress/2026-12.md`，完整串联 2026-12-06 → 12-09 每一步优化的做法与收益；归档 `results/2026-12-09-qwen4-w8a8-vs-moe4-quality-ab.md` 与 `eval/qwen4-quant-ab-20261208/`。

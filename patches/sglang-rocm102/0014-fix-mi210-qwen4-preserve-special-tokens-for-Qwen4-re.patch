@@ -1,0 +1,26 @@
+From c79830bfaa50e62e794fc79c0b9e78a5bd675b15 Mon Sep 17 00:00:00 2001
+From: jdjingdian <jdjingdian@gmail.com>
+Date: Tue, 8 Dec 2026 23:12:34 +0800
+Subject: [PATCH 14/14] fix(mi210/qwen4): preserve special tokens for Qwen4
+ reasoning and tool-call parser on main
+
+---
+ python/sglang/srt/entrypoints/openai/serving_chat.py | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/python/sglang/srt/entrypoints/openai/serving_chat.py b/python/sglang/srt/entrypoints/openai/serving_chat.py
+index ffea58bbc7..a2df61507c 100644
+--- a/python/sglang/srt/entrypoints/openai/serving_chat.py
++++ b/python/sglang/srt/entrypoints/openai/serving_chat.py
+@@ -3616,6 +3616,8 @@ class OpenAIServingChat(OpenAIServingBase):
+             request.skip_special_tokens = False
+         elif self.reasoning_parser == "gigachat4" and request.separate_reasoning:
+             request.skip_special_tokens = False
++        elif self.reasoning_parser == "qwen4":
++            request.skip_special_tokens = False
+ 
+     def supports_native_reasoning_history(self) -> bool:
+         """Whether the chat encoder or template takes history as ``reasoning_content``
+-- 
+2.50.1 (Apple Git-155)
+

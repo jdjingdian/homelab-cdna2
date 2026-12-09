@@ -1,0 +1,104 @@
+agent_config: null
+analysis_report: false
+api_key: '**********'
+api_url: http://127.0.0.1:30000/v1
+chat_template: null
+collect_perf: true
+dataset_args: {}
+dataset_dir: /home/magicdian/.cache/modelscope/hub/datasets
+dataset_hub: modelscope
+datasets:
+- ifeval
+debug: false
+dry_run: false
+enable_progress_tracker: false
+eval_backend: Native
+eval_batch_size: 4
+eval_config: null
+eval_type: openai_api
+evalscope_version: 1.15.1
+evaluation_identity:
+  benchmarks:
+    ifeval:
+      cache_source: null
+      evaluation_version: v1.1
+      fingerprint: sha256:97e278874478e5a572bb9759f455ad055f7d484874b2db7533698a83743b3386
+      review_pending: false
+  schema_version: 1
+generation_config:
+  batch_size: 4
+  max_tokens: 4096
+  seed: 42
+  temperature: 0.0
+  timeout: 600.0
+  top_p: 1.0
+ignore_errors: false
+judge:
+  aggregation: mean
+  contract:
+    prompt_template: null
+    score_mapping: null
+    score_type: pattern
+    system_prompt: null
+  min_valid_judges: 1
+  models: []
+  position_swap: auto
+  repeats: 1
+  strategy: auto
+limit: 200
+model: Qwen4-35B-A3B
+model_args: {}
+model_id: Qwen4-35B-A3B
+model_task: text_generation
+no_timestamp: true
+repeats: 1
+rerun_review: false
+resolved_benchmarks:
+  ifeval:
+    aggregation: weighted_mean
+    answer_parser_version: null
+    dataset_hub: modelscope
+    dataset_id: opencompass/ifeval
+    dataset_revision: null
+    default_subset: default
+    dependencies: {}
+    eval_split: train
+    extra_params: {}
+    few_shot_num: 0
+    few_shot_prompt_template: null
+    few_shot_random: false
+    filters: null
+    max_image_bytes: null
+    metric_list:
+    - prompt_level_strict
+    - inst_level_strict
+    - prompt_level_loose
+    - inst_level_loose
+    name: ifeval
+    primary_metric:
+      aggregation: null
+      dimensions: {}
+      name: prompt_level_strict
+    prompt_template: ''
+    query_template: null
+    sandbox_config: {}
+    shuffle: false
+    shuffle_choices: false
+    subset_list:
+    - default
+    system_prompt: null
+    train_split: null
+sandbox:
+  default_config: {}
+  enabled: false
+  engine: docker
+  manager_config: {}
+  pool_size: null
+sandbox_manager_config: {}
+sandbox_type: docker
+seed: 42
+stream: null
+timeout: 600.0
+use_cache: null
+use_sandbox: false
+work_dir: /mnt/qnap/llm-resources/mi210-sglang-work/eval-ab/w8a8/evalscope/ifeval

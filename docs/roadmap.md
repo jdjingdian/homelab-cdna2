@@ -16,8 +16,12 @@
 | P2 | 混合 INT4/INT8 + Dense INT8 | **已完成（逆转负结论）** | `local-Qwen4-35B-A3B-MoE4-Dense8`（20.81 GiB），10/10 + 1M NIAH 全过，4K **119.6** / 256K **103.9 tok/s** |
 | P2 | KV Cache 量化评估 | **已结案（NO-GO）** | 坚持原生 BF16 KV，见 [ROI 报告](../results/2026-12-08-qwen4-kv-quant-roi.md) |
 | P3 | DFlash2 (`gfx90a`) | **已完成（全量 CUDA Graph）** | SGLang ROCm 10.2 解锁全量 Target/Draft CUDA Graph，且通过 Mixed 量化实现 **1M 原生 BF16 KV + DFlash2 零 OOM 共存** |
-| 后续 | Mixed `M=8` INT4→INT8 MFMA Verify | 待推进 | 将 `M=8` verify 路由专家从标量 `sdot4` 升级为仅解包激活专家走 181-TOPS INT8 MFMA，有望把单步从 `29.7ms` 压至 `~24ms` |
-| 后续 | 多请求 Tiled Indexer | 待推进 | 为并发长上下文 prefill 扩展多请求分块 Indexer GEMM |
+| P3 | 上游 `main` 追踪分叉 + 四支柱质量 A/B 评测 | **已完成（2026-12-09）** | [`jdjingdian/sglang@mi210-gfx90a`](https://github.com/jdjingdian/sglang/tree/mi210-gfx90a) + 964 题 A/B：锁定 **`W8A8-INT8 + DFlash2`** 为 256K/Agent/并发主力（OpenCode `8/8`, 双盲 `4:1:3`, `bs=4` `295.6 tok/s`），见 [A/B 报告](../results/2026-12-09-qwen4-w8a8-vs-moe4-quality-ab.md) |
+| 后续 P1 | SGLang HiCache（L2 96GB RAM + L3 本地 NVMe / iSER） | 待推进 | 基于 `W8A8-INT8 + DFlash2` 稳定算子基线引入分层前缀缓存，加速多轮长会话复热 |
+| 后续 P1 | DFlash Draft KV Ring | 待推进 | 配合 HiCache L2/L3 与超长对话约束草稿显存占用 |
+| 后续 P2 | Mixed `M>8` 按激活专家拆包 INT4→INT8 Verify 核 | 待推进 | 解决 `bs=4` DFlash2 (`M=32`) 跌落全 256 专家整层解包导致慢 `2.63×` 的瓶颈 |
+| 后续 P2 | 原始 BF16 + 全专家覆盖 AWQ/AutoRound 校准 4-bit | 待推进 | 若需把 `MoE4-Dense8` 救回近无损并消除 `<think>` 冗长循环，须走 BF16 + `calibrate_all_experts` 激活感知校准 |
+| 后续 P3 | 多请求 Tiled Indexer | 待推进 | 为并发长上下文 prefill 扩展多请求分块 Indexer GEMM |
 
 ## QSA 的 max_model_len 依赖（P0）
 

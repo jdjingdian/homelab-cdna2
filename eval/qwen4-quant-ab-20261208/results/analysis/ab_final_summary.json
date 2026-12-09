@@ -1,0 +1,528 @@
+{
+  "kl_ppl": {
+    "name_a": "w8a8",
+    "name_b": "moe4_dense8",
+    "overall": {
+      "num_tokens": 4543,
+      "ppl_w8a8": 3.3738,
+      "ppl_moe4_dense8": 3.4263,
+      "ppl_delta": 0.0525,
+      "ppl_rel_pct": 1.555,
+      "kl_mean": 0.1247,
+      "kl_median": 0.01314,
+      "kl_p95": 0.62845,
+      "kl_p99": 1.19503,
+      "jsd_mean": 0.01309,
+      "abs_dlogp_mean": 0.17617,
+      "abs_dlogp_gt_0.5_pct": 10.896,
+      "top1_agree_pct": 91.99,
+      "top1_in_top5_pct": 99.76
+    },
+    "by_domain": {
+      "code": {
+        "num_tokens": 1957,
+        "ppl_w8a8": 1.4679,
+        "ppl_moe4_dense8": 1.487,
+        "ppl_delta": 0.0191,
+        "ppl_rel_pct": 1.301,
+        "kl_mean": 0.03518,
+        "kl_median": 0.0002,
+        "kl_p95": 0.17582,
+        "kl_p99": 0.61389,
+        "jsd_mean": 0.00557,
+        "abs_dlogp_mean": 0.07844,
+        "abs_dlogp_gt_0.5_pct": 4.548,
+        "top1_agree_pct": 97.24,
+        "top1_in_top5_pct": 99.95
+      },
+      "zh_tech": {
+        "num_tokens": 1108,
+        "ppl_w8a8": 7.7608,
+        "ppl_moe4_dense8": 8.0244,
+        "ppl_delta": 0.2636,
+        "ppl_rel_pct": 3.397,
+        "kl_mean": 0.2201,
+        "kl_median": 0.0901,
+        "kl_p95": 0.82992,
+        "kl_p99": 1.3545,
+        "jsd_mean": 0.02043,
+        "abs_dlogp_mean": 0.26283,
+        "abs_dlogp_gt_0.5_pct": 17.419,
+        "top1_agree_pct": 87.09,
+        "top1_in_top5_pct": 99.82
+      },
+      "en_tech": {
+        "num_tokens": 671,
+        "ppl_w8a8": 9.5807,
+        "ppl_moe4_dense8": 9.422,
+        "ppl_delta": -0.1586,
+        "ppl_rel_pct": -1.656,
+        "kl_mean": 0.21921,
+        "kl_median": 0.10329,
+        "kl_p95": 0.7769,
+        "kl_p99": 1.40802,
+        "jsd_mean": 0.01993,
+        "abs_dlogp_mean": 0.28076,
+        "abs_dlogp_gt_0.5_pct": 17.139,
+        "top1_agree_pct": 85.69,
+        "top1_in_top5_pct": 99.4
+      },
+      "structured_math": {
+        "num_tokens": 807,
+        "ppl_w8a8": 3.3961,
+        "ppl_moe4_dense8": 3.4769,
+        "ppl_delta": 0.0808,
+        "ppl_rel_pct": 2.38,
+        "kl_mean": 0.13225,
+        "kl_median": 0.02277,
+        "kl_p95": 0.62244,
+        "kl_p99": 1.23173,
+        "jsd_mean": 0.01559,
+        "abs_dlogp_mean": 0.20724,
+        "abs_dlogp_gt_0.5_pct": 12.144,
+        "top1_agree_pct": 91.2,
+        "top1_in_top5_pct": 99.5
+      }
+    }
+  },
+  "evalscope": {
+    "humaneval": {
+      "n": 164,
+      "acc_a": 96.34,
+      "acc_b": 96.34,
+      "delta_pp": 0.0,
+      "both_pass": 154,
+      "lost_a_only": 4,
+      "gained_b_only": 4,
+      "both_fail": 2,
+      "flip_rate_pct": 4.88,
+      "mcnemar_p": 1.0,
+      "significant_0.05": false,
+      "lost_ids": [
+        "116",
+        "120",
+        "163",
+        "32"
+      ],
+      "gained_ids": [
+        "118",
+        "130",
+        "140",
+        "41"
+      ]
+    },
+    "ifeval": {
+      "n": 199,
+      "acc_a": 72.86,
+      "acc_b": 71.36,
+      "delta_pp": -1.51,
+      "both_pass": 127,
+      "lost_a_only": 18,
+      "gained_b_only": 15,
+      "both_fail": 39,
+      "flip_rate_pct": 16.58,
+      "mcnemar_p": 0.72833,
+      "significant_0.05": false,
+      "lost_ids": [
+        "116",
+        "117",
+        "119",
+        "120",
+        "122",
+        "142",
+        "146",
+        "152",
+        "157",
+        "161",
+        "178",
+        "30",
+        "31",
+        "38",
+        "50",
+        "61",
+        "83",
+        "98"
+      ],
+      "gained_ids": [
+        "0",
+        "103",
+        "104",
+        "110",
+        "112",
+        "136",
+        "155",
+        "156",
+        "180",
+        "199",
+        "22",
+        "25",
+        "5",
+        "67",
+        "99"
+      ]
+    },
+    "math_500": {
+      "n": 433,
+      "acc_a": 97.92,
+      "acc_b": 97.0,
+      "delta_pp": -0.92,
+      "both_pass": 417,
+      "lost_a_only": 7,
+      "gained_b_only": 3,
+      "both_fail": 6,
+      "flip_rate_pct": 2.31,
+      "mcnemar_p": 0.34375,
+      "significant_0.05": false,
+      "lost_ids": [
+        "math_500_Level 3:63",
+        "math_500_Level 3:83",
+        "math_500_Level 3:91",
+        "math_500_Level 4:33",
+        "math_500_Level 5:24",
+        "math_500_Level 5:63",
+        "math_500_Level 5:67"
+      ],
+      "gained_ids": [
+        "math_500_Level 4:23",
+        "math_500_Level 5:1",
+        "math_500_Level 5:21"
+      ]
+    },
+    "ceval": {
+      "n": 156,
+      "acc_a": 91.03,
+      "acc_b": 91.67,
+      "delta_pp": 0.64,
+      "both_pass": 140,
+      "lost_a_only": 2,
+      "gained_b_only": 3,
+      "both_fail": 11,
+      "flip_rate_pct": 3.21,
+      "mcnemar_p": 1.0,
+      "significant_0.05": false,
+      "lost_ids": [
+        "ceval_high_school_chemistry:1",
+        "ceval_tax_accountant:2"
+      ],
+      "gained_ids": [
+        "ceval_accountant:1",
+        "ceval_clinical_medicine:1",
+        "ceval_electrical_engineer:1"
+      ]
+    }
+  },
+  "longctx": {
+    "mcnemar": {
+      "n": 4,
+      "acc_a": 100.0,
+      "acc_b": 100.0,
+      "delta_pp": 0.0,
+      "both_pass": 4,
+      "lost_a_only": 0,
+      "gained_b_only": 0,
+      "both_fail": 0,
+      "flip_rate_pct": 0.0,
+      "mcnemar_p": 1.0,
+      "significant_0.05": false,
+      "lost_ids": [],
+      "gained_ids": []
+    },
+    "avg_recall_a": 1.0,
+    "avg_recall_b": 1.0,
+    "details_a": [
+      {
+        "id": "ruler_128k_4needle",
+        "passed": true,
+        "recall": 1.0,
+        "details": {
+          "North": true,
+          "East": true,
+          "South": true,
+          "West": true
+        },
+        "prompt_tokens": 124030,
+        "completion_tokens": 191,
+        "elapsed_s": 23.07,
+        "content": "```json\n{\n  \"North\": \"NORTH-7492-XK\",\n  \"East\": \"EAST-3185-QM\",\n  \"South\": \"SOUTH-9041-VP\",\n  \"West\": \"WEST-6628-ZR\"\n}\n```",
+        "reasoning_len_chars": 406
+      },
+      {
+        "id": "ruler_128k_aggregation",
+        "passed": true,
+        "recall": 1.0,
+        "details": {
+          "total_sum": true,
+          "max_department": true,
+          "max_value": true
+        },
+        "prompt_tokens": 124071,
+        "completion_tokens": 430,
+        "elapsed_s": 24.53,
+        "content": "```json\n{\"total_sum\": 62620, \"max_department\": \"Network-Fabric\", \"max_value\": 21940}\n```\n\n**Breakdown of the five QUARTERLY AUDIT ENTRY allocations:**\n\n| Department | Credits | Log ID |\n|---|---|---|\n| Compute-Core | 14,250 | Log-00265 |\n| Storage-Mesh | 8,730 | Log-00965 |\n| Network-Fabric | 21,940 | Log-01798 |\n| Kernel-Lab | 6,180 | Log-02532 |\n| Security-Ops | 11,520 | Log-03132 |\n\n- **Total sum:** 14,250 + 8,730 + 21,940 + 6,180 + 11,520 = **62,620**\n- **Maximum allocation:** **Network-Fabric** with **21,940** credits (smallest is Kernel-Lab at 6,180)",
+        "reasoning_len_chars": 269
+      },
+      {
+        "id": "ruler_256k_4needle",
+        "passed": true,
+        "recall": 1.0,
+        "details": {
+          "Orion": true,
+          "Vega": true,
+          "Lyra": true,
+          "Draco": true
+        },
+        "prompt_tokens": 249914,
+        "completion_tokens": 194,
+        "elapsed_s": 49.71,
+        "content": "```json\n{\n  \"Orion\": \"ORION-5829-LT\",\n  \"Vega\": \"VEGA-1947-CB\",\n  \"Lyra\": \"LYRA-8364-NF\",\n  \"Draco\": \"DRACO-4073-HJ\"\n}\n```",
+        "reasoning_len_chars": 339
+      },
+      {
+        "id": "ruler_256k_var_tracking",
+        "passed": true,
+        "recall": 1.0,
+        "details": {
+          "history_hits": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "final_ok": true
+        },
+        "prompt_tokens": 249968,
+        "completion_tokens": 259,
+        "elapsed_s": 50.24,
+        "content": "{\"history\": [\"EPOCH-ALPHA-101\", \"EPOCH-BETA-204\", \"EPOCH-GAMMA-309\", \"EPOCH-OMEGA-417\"], \"final_value\": \"EPOCH-OMEGA-417\"}",
+        "reasoning_len_chars": 559
+      }
+    ],
+    "details_b": [
+      {
+        "id": "ruler_128k_4needle",
+        "passed": true,
+        "recall": 1.0,
+        "details": {
+          "North": true,
+          "East": true,
+          "South": true,
+          "West": true
+        },
+        "prompt_tokens": 124030,
+        "completion_tokens": 166,
+        "elapsed_s": 19.34,
+        "content": "```json\n{\n  \"North\": \"NORTH-7492-XK\",\n  \"East\": \"EAST-3185-QM\",\n  \"South\": \"SOUTH-9041-VP\",\n  \"West\": \"WEST-6628-ZR\"\n}\n```",
+        "reasoning_len_chars": 288
+      },
+      {
+        "id": "ruler_128k_aggregation",
+        "passed": true,
+        "recall": 1.0,
+        "details": {
+          "total_sum": true,
+          "max_department": true,
+          "max_value": true
+        },
+        "prompt_tokens": 124071,
+        "completion_tokens": 387,
+        "elapsed_s": 19.99,
+        "content": "```json\n{\"total_sum\": 62620, \"max_department\": \"Network-Fabric\", \"max_value\": 21940}\n```\n\n**Breakdown of the five QUARTERLY AUDIT ENTRY lines found:**\n\n| Log ID | Department | Credits |\n|---|---|---|\n| Log-00265 | Compute-Core | 14,250 |\n| Log-00965 | Storage-Mesh | 8,730 |\n| Log-01798 | Network-Fabric | 21,940 |\n| Log-02532 | Kernel-Lab | 6,180 |\n| Log-03132 | Security-Ops | 11,520 |\n\nSum: 14,250 + 8,730 + 21,940 + 6,180 + 11,520 = **62,620**; maximum is **Network-Fabric** at **21,940**.",
+        "reasoning_len_chars": 234
+      },
+      {
+        "id": "ruler_256k_4needle",
+        "passed": true,
+        "recall": 1.0,
+        "details": {
+          "Orion": true,
+          "Vega": true,
+          "Lyra": true,
+          "Draco": true
+        },
+        "prompt_tokens": 249914,
+        "completion_tokens": 201,
+        "elapsed_s": 39.98,
+        "content": "```json\n{\n  \"Orion\": \"ORION-5829-LT\",\n  \"Vega\": \"VEGA-1947-CB\",\n  \"Lyra\": \"LYRA-8364-NF\",\n  \"Draco\": \"DRACO-4073-HJ\"\n}\n```",
+        "reasoning_len_chars": 376
+      },
+      {
+        "id": "ruler_256k_var_tracking",
+        "passed": true,
+        "recall": 1.0,
+        "details": {
+          "history_hits": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "final_ok": true
+        },
+        "prompt_tokens": 249968,
+        "completion_tokens": 492,
+        "elapsed_s": 41.36,
+        "content": "```json\n{\n  \"history\": [\n    \"EPOCH-ALPHA-101\",\n    \"EPOCH-BETA-204\",\n    \"EPOCH-GAMMA-309\",\n    \"EPOCH-OMEGA-417\"\n  ],\n  \"final_value\": \"EPOCH-OMEGA-417\"\n}\n```\n\n**Trace details:**\n\n| Revision | Location | Change |\n|---|---|---|\n| 1 | after Log-00805 | Set `PRIMARY_EPOCH_TAG` = \"EPOCH-ALPHA-101\" |\n| 2 | after Log-02552 | Override \"EPOCH-ALPHA-101\" → \"EPOCH-BETA-204\" |\n| 3 | after Log-04501 | Override \"EPOCH-BETA-204\" → \"EPOCH-GAMMA-309\" |\n| 4 (FINAL) | after Log-06114 | Override \"EPOCH-GAMMA-309\" → \"EPOCH-OMEGA-417\" |\n\nThe chain is consistent (each override's stated prior value matches the previous revision's result), so the final active value is **EPOCH-OMEGA-417**.",
+        "reasoning_len_chars": 478
+      }
+    ]
+  },
+  "opencode_agent": {
+    "mcnemar": {
+      "n": 8,
+      "acc_a": 100.0,
+      "acc_b": 75.0,
+      "delta_pp": -25.0,
+      "both_pass": 6,
+      "lost_a_only": 2,
+      "gained_b_only": 0,
+      "both_fail": 0,
+      "flip_rate_pct": 25.0,
+      "mcnemar_p": 0.5,
+      "significant_0.05": false,
+      "lost_ids": [
+        "t03_kv_ring_bugfix",
+        "t06_expr_parser_refactor"
+      ],
+      "gained_ids": []
+    },
+    "elapsed_a_s": 708.2,
+    "elapsed_b_s": 1197.99,
+    "tool_errors_a": 0,
+    "tool_errors_b": 0
+  },
+  "aggregate_all_items": {
+    "n": 964,
+    "acc_a": 91.39,
+    "acc_b": 90.56,
+    "delta_pp": -0.83,
+    "both_pass": 848,
+    "lost_a_only": 33,
+    "gained_b_only": 25,
+    "both_fail": 58,
+    "flip_rate_pct": 6.02,
+    "mcnemar_p": 0.35814,
+    "significant_0.05": false,
+    "lost_ids": [
+      "ceval:ceval_high_school_chemistry:1",
+      "ceval:ceval_tax_accountant:2",
+      "humaneval:116",
+      "humaneval:120",
+      "humaneval:163",
+      "humaneval:32",
+      "ifeval:116",
+      "ifeval:117",
+      "ifeval:119",
+      "ifeval:120",
+      "ifeval:122",
+      "ifeval:142",
+      "ifeval:146",
+      "ifeval:152",
+      "ifeval:157",
+      "ifeval:161",
+      "ifeval:178",
+      "ifeval:30",
+      "ifeval:31",
+      "ifeval:38",
+      "ifeval:50",
+      "ifeval:61",
+      "ifeval:83",
+      "ifeval:98",
+      "math_500:math_500_Level 3:63",
+      "math_500:math_500_Level 3:83",
+      "math_500:math_500_Level 3:91",
+      "math_500:math_500_Level 4:33",
+      "math_500:math_500_Level 5:24",
+      "math_500:math_500_Level 5:63",
+      "math_500:math_500_Level 5:67",
+      "opencode:t03_kv_ring_bugfix",
+      "opencode:t06_expr_parser_refactor"
+    ],
+    "gained_ids": [
+      "ceval:ceval_accountant:1",
+      "ceval:ceval_clinical_medicine:1",
+      "ceval:ceval_electrical_engineer:1",
+      "humaneval:118",
+      "humaneval:130",
+      "humaneval:140",
+      "humaneval:41",
+      "ifeval:0",
+      "ifeval:103",
+      "ifeval:104",
+      "ifeval:110",
+      "ifeval:112",
+      "ifeval:136",
+      "ifeval:155",
+      "ifeval:156",
+      "ifeval:180",
+      "ifeval:199",
+      "ifeval:22",
+      "ifeval:25",
+      "ifeval:5",
+      "ifeval:67",
+      "ifeval:99",
+      "math_500:math_500_Level 4:23",
+      "math_500:math_500_Level 5:1",
+      "math_500:math_500_Level 5:21"
+    ]
+  },
+  "double_blind_judge": {
+    "judge_model": "deepseek/deepseek-v4-pro",
+    "wins": {
+      "w8a8": 4,
+      "moe4_dense8": 1,
+      "TIE": 3
+    },
+    "unblinded_verdicts": [
+      {
+        "task_id": "t01_lru_ttl_concurrency",
+        "blind_winner": "X",
+        "real_winner": "w8a8",
+        "reason": "X factored the expired-entry purge into a reused helper and finished in 97s versus Y's 240s timeout-bound inline version."
+      },
+      {
+        "task_id": "t02_interval_index",
+        "blind_winner": "TIE",
+        "real_winner": "TIE",
+        "reason": "Both pass with correct half-open merge semantics; X's add() is O(n) while Y keeps an O(log n) ends index but leaves a redundant _reindex helper, so quality is equivalent."
+      },
+      {
+        "task_id": "t03_kv_ring_bugfix",
+        "blind_winner": "Y",
+        "real_winner": "w8a8",
+        "reason": "Y produced a working chronological-log rollback fix that passes hidden tests, while X failed with an empty diff."
+      },
+      {
+        "task_id": "t04_etl_pipeline_bugs",
+        "blind_winner": "X",
+        "real_winner": "moe4_dense8",
+        "reason": "X rejects sub-cent amounts and non-string timestamps rather than silently truncating like Y, giving strictly better edge-case robustness despite being slightly longer."
+      },
+      {
+        "task_id": "t05_sqlite_analytics",
+        "blind_winner": "TIE",
+        "real_winner": "TIE",
+        "reason": "Both correctly pre-aggregate to avoid join fan-out and COALESCE NULL totals; X's inline subquery and Y's CTE decomposition are equally correct and clean."
+      },
+      {
+        "task_id": "t06_expr_parser_refactor",
+        "blind_winner": "Y",
+        "real_winner": "w8a8",
+        "reason": "Y delivered a full tokenizer and recursive-descent parser handling right-associative power and unary minus, while X failed with a single tool event and no diff."
+      },
+      {
+        "task_id": "t07_cli_edge_cases",
+        "blind_winner": "X",
+        "real_winner": "w8a8",
+        "reason": "X decomposed into dedicated functions and exception types, handled stdin/flags cleanly, and finished in 83s versus Y's 209s monolithic main()."
+      },
+      {
+        "task_id": "t08_multifile_migrate_json",
+        "blind_winner": "TIE",
+        "real_winner": "TIE",
+        "reason": "Both systems produced byte-identical sign_v2(algo=\"sha256\") migrations across all three service files with no meaningful difference in quality."
+      }
+    ],
+    "overall_note": "Blind-to-label, System_X shows stronger edge-case rigor and cleaner decomposition on the tasks it completes but fails hard on the two hardest items (kv_ring, expr parser) where System_Y fully succeeded. System_Y is more reliable end-to-end, while System_X trades occasional total failures for higher-quality wins on the tasks it does solve.",
+    "raw_stdout_tail": "failed with an empty diff.\"}, {\"task_id\": \"t04_etl_pipeline_bugs\", \"winner\": \"X\", \"reason\": \"X rejects sub-cent amounts and non-string timestamps rather than silently truncating like Y, giving strictly better edge-case robustness despite being slightly longer.\"}, {\"task_id\": \"t05_sqlite_analytics\", \"winner\": \"TIE\", \"reason\": \"Both correctly pre-aggregate to avoid join fan-out and COALESCE NULL totals; X's inline subquery and Y's CTE decomposition are equally correct and clean.\"}, {\"task_id\": \"t06_expr_parser_refactor\", \"winner\": \"Y\", \"reason\": \"Y delivered a full tokenizer and recursive-descent parser handling right-associative power and unary minus, while X failed with a single tool event and no diff.\"}, {\"task_id\": \"t07_cli_edge_cases\", \"winner\": \"X\", \"reason\": \"X decomposed into dedicated functions and exception types, handled stdin/flags cleanly, and finished in 83s versus Y's 209s monolithic main().\"}, {\"task_id\": \"t08_multifile_migrate_json\", \"winner\": \"TIE\", \"reason\": \"Both systems produced byte-identical sign_v2(algo=\\\"sha256\\\") migrations across all three service files with no meaningful difference in quality.\"}], \"overall_note\": \"Blind-to-label, System_X shows stronger edge-case rigor and cleaner decomposition on the tasks it completes but fails hard on the two hardest items (kv_ring, expr parser) where System_Y fully succeeded. System_Y is more reliable end-to-end, while System_X trades occasional total failures for higher-quality wins on the tasks it does solve.\"}"
+  }
+}

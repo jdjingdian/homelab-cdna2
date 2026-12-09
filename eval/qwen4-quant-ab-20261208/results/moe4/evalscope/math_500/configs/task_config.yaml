@@ -1,0 +1,105 @@
+agent_config: null
+analysis_report: false
+api_key: '**********'
+api_url: http://127.0.0.1:30000/v1
+chat_template: null
+collect_perf: true
+dataset_args: {}
+dataset_dir: /home/magicdian/.cache/modelscope/hub/datasets
+dataset_hub: modelscope
+datasets:
+- math_500
+debug: false
+dry_run: false
+enable_progress_tracker: false
+eval_backend: Native
+eval_batch_size: 4
+eval_config: null
+eval_type: openai_api
+evalscope_version: 1.15.1
+evaluation_identity:
+  benchmarks:
+    math_500:
+      cache_source: null
+      evaluation_version: v1.2
+      fingerprint: sha256:dd19423c2c28c13157eb939f6582beb2dccdb0cce1df8671644f3dbecf5c9d38
+      review_pending: false
+  schema_version: 1
+generation_config:
+  batch_size: 4
+  max_tokens: 8192
+  seed: 42
+  temperature: 0.0
+  timeout: 600.0
+  top_p: 1.0
+ignore_errors: false
+judge:
+  aggregation: mean
+  contract:
+    prompt_template: null
+    score_mapping: null
+    score_type: pattern
+    system_prompt: null
+  min_valid_judges: 1
+  models: []
+  position_swap: auto
+  repeats: 1
+  strategy: auto
+limit: 100
+model: Qwen4-35B-A3B
+model_args: {}
+model_id: Qwen4-35B-A3B
+model_task: text_generation
+no_timestamp: true
+repeats: 1
+rerun_review: false
+resolved_benchmarks:
+  math_500:
+    aggregation: mean
+    answer_parser_version: null
+    dataset_hub: modelscope
+    dataset_id: AI-ModelScope/MATH-500
+    dataset_revision: null
+    default_subset: default
+    dependencies: {}
+    eval_split: test
+    extra_params: {}
+    few_shot_num: 0
+    few_shot_prompt_template: null
+    few_shot_random: false
+    filters: null
+    max_image_bytes: null
+    metric_list:
+    - accuracy:
+        numeric: true
+    name: math_500
+    primary_metric: null
+    prompt_template: '{question}
+
+      Please reason step by step, and put your final answer within \boxed{{}}.'
+    query_template: null
+    sandbox_config: {}
+    shuffle: false
+    shuffle_choices: false
+    subset_list:
+    - Level 1
+    - Level 2
+    - Level 3
+    - Level 4
+    - Level 5
+    system_prompt: null
+    train_split: null
+sandbox:
+  default_config: {}
+  enabled: false
+  engine: docker
+  manager_config: {}
+  pool_size: null
+sandbox_manager_config: {}
+sandbox_type: docker
+seed: 42
+stream: null
+timeout: 600.0
+use_cache: null
+use_sandbox: false
+work_dir: /mnt/qnap/llm-resources/mi210-sglang-work/eval-ab/moe4/evalscope/math_500

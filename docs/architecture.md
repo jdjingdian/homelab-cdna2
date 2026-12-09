@@ -13,18 +13,27 @@
 
 MI210 没有 FP8 MFMA，有 int8 MFMA。这个差异决定了量化路径的选择：FP8 权重在 gfx90a 上要转成 BF16 或走 Triton 的 FP8 dequant 路径，而 int8 权重可以走 int8 矩阵乘。
 
-## 软件栈
+## 软件栈（双栈：SGLang 主线 + vLLM 历史对照）
+
+### 当前主线栈（SGLang ROCm 10.2，2026-12-08 起）
 
 | 层 | 版本 | 作用 |
 |---|---|---|
-| 系统 ROCm | 7.2.4 | `hipcc`、HIP runtime、rocBLAS/hipBLASLt |
-| ROCm core libs | TheRock 10.0 的 `_rocm_sdk_core/lib` | 补 `librocprofiler-sdk.so.1`，见 [reproduce.md](reproduce.md) |
-| Python | 3.12 | venv |
-| vLLM | `0.33.0rc1.dev229+g3966924d5.rocm72` | 推理引擎，Qwen4 模型实现 |
-| torch | `2.13.0+git733fca1` | vLLM 0.33 的 ROCm 7.2 依赖 |
-| transformers | 5.20.2 | Qwen4Exp 配置和 tokenizer |
-| compressed-tensors | 0.17.0 | W8A8 checkpoint 解析 |
-| amd-aiter | 0.1.26 | 未启用；MoE 走 Triton |
+| 隔离 Python venv | `/home/magicdian/sglang-rocm102`（Python 3.12） | 与系统 ROCm 7.2.4 / vLLM 环境完全隔离 |
+| ROCm / PyTorch / Triton | ROCm 10.2.0 / PyTorch 2.14.0 / Triton 3.9.0 / `sglang-kernel 0.4.11` | `gfx90a` 纯 Triton + 自研 HIP 核（全程禁用 AITER/FlyDSL） |
+| SGLang 源码 | [`jdjingdian/sglang@mi210-gfx90a`](https://github.com/jdjingdian/sglang/tree/mi210-gfx90a) (`c79830bfaa`) | 含 `patches/sglang-rocm102/0001..0014`：Mega MoE、SWAR INT4、QSA Indexer/Union、全量 CUDA Graph DFlash2 |
+| 草稿模型 | `RadixArk-Qwen4-35B-A3B-DFlash2-draft`（753.7 MiB BF16） | 5 层因果 GQA + 2048 滑窗，`block_size=8` 并行块验证 |
+
+### 历史对照栈（vLLM 0.33 / ROCm 7.2.4，保留回退）
+
+| 层 | 版本 | 作用 |
+|---|---|---|
+| 系统 ROCm | 7.2.4 | `hipcc`、HIP runtime、rocBLAS/hipBLASLt、`rocprofv3` |
+| Python | 3.12 | venv `/home/magicdian/vllm033` |
+| vLLM | `0.33.0rc1.dev229+g3966924d5.rocm72` | 早期 25 轮算子优化与 MTP N=1 基线 |
+| torch / transformers | `2.13.0+git733fca1` / `5.20.2` | Qwen4Exp 配置和 tokenizer |
+| compressed-tensors | `0.17.0` | W8A8 checkpoint 解析 |
+| amd-aiter | `0.1.26` | 未启用；MoE 走 Triton |
 
 ## 模型结构
 
@@ -62,19 +71,30 @@ W8A8 只改 routed experts（含 MTP experts）。attention、GDN、PLE proj、h
 
 ## 显存和内存预算
 
+### SGLang ROCm 10.2 + DFlash2 生产配置（2026-12-09 实测）
+
+配置：`--context-length 262656 --mem-fraction-static 0.89 --max-running-requests 4 --cuda-graph-max-bs-decode 4`（DFlash2 模式下收紧 `max_running_requests 8→4` 省出 `2.40 GiB` `intermediate_ssm_state_cache`）：
+
+| 项 | `W8A8-INT8 + DFlash2`（256K 主力） | `MoE4-Dense8 + DFlash2`（256K / 1M 档） | 说明 |
+|---|---:|---:|---|
+| 主模型 GPU 权重 | `36.54 GiB` | **`20.81 GiB`** | MoE4 路由专家 INT4-G128 + Dense INT8 省 `15.73 GiB` |
+| DFlash2 草稿权重 | `1.25 GiB` | `1.25 GiB` | 5 层 BF16 + 共享 `embed_tokens`/`lm_head` |
+| Target + Draft CUDA Graph | `~1.40 GiB` | `~1.40 GiB` | `bs=[1, 2, 3, 4]` 全量 `backend=full` 捕获 |
+| 原生 BF16 KV 池（Target + Draft） | **`751,616` tokens** | **`1,403,648` tokens** *(1M 档 `1,188,992`)* | 每 256K 仅约 `5.0 GiB`（10 层 QSA）；坚持原生 BF16 KV |
+| 剩余显存安全余量 | `6.14 GiB` | `5.22 GiB` *(1M 档 Peak `60.44 GiB`)* | 零 OOM，零 GPU 页错 |
+| Host PLE 表 | `20.5 GiB` pinned | `20.5 GiB` pinned | 不占 HBM；后续 96 GiB RAM 可叠加 HiCache L2 |
+
+### 历史参考配置（vLLM 0.33 非投机）
+
 参考配置：`--max-model-len 262144 --max-num-seqs 1 --gpu-memory-utilization 0.92`。
 
 | 项 | 大小 | 说明 |
 |---|---:|---|
 | GPU 权重 | 约 36.4GiB | W8A8 experts + BF16 其余 + FP8 PLE 元数据 |
-| KV 池 | 21.4GiB | 日志 `GPU KV cache size: 1,046,543 tokens` |
-| 峰值激活 | 约 1.2GiB | vLLM 启动日志 |
-| CUDA graph | 约 0.2GiB | 参考配置只 capture batch 1/2 |
+| KV 池 | 21.4GiB | 日志 `GPU KV cache size: 1,046,543 tokens`（`0.95` 1M 档 `1,139,620`） |
+| 峰值激活 / CUDA graph | 约 1.4GiB | batch 1/2 |
 | HBM 合计 | 约 59GiB / 64GiB | 余量约 5GiB |
 | host PLE | 20.5GB pinned | 不计入 HBM |
-| host RAM 其余 | 约 16GB | 进程、page cache、系统 |
-
-1M 上下文需要约 4 倍的 KV。当前池在 0.92 利用率下比 1,048,576 少 2,033 个 token；把利用率提到约 0.95，或用 `--kv-cache-memory=27737933824`（25.83GiB），可以覆盖完整窗口。该配置尚未验收，见 [roadmap.md](roadmap.md)。
 
 ## 为什么是 vLLM 0.33 的 ROCm 7.2 nightly
 

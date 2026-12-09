@@ -1,0 +1,932 @@
+{
+    "schema_version": 2,
+    "name": "Qwen4-35B-A3B@ceval",
+    "dataset_name": "ceval",
+    "dataset_pretty_name": "C-Eval",
+    "dataset_description": "\n## Overview\n\nC-Eval is a comprehensive Chinese evaluation benchmark designed to assess the knowledge and reasoning abilities of language models in Chinese. It covers 52 subjects ranging from STEM to humanities and social sciences, with questions from middle school to professional examination levels.\n\n## Task Description\n\n- **Task Type**: Multiple-Choice Question Answering (Chinese)\n- **Input**: Chinese question with four answer choices (A, B, C, D)\n- **Output**: Single correct answer letter\n- **Subjects**: 52 subjects organized into 4 categories (STEM, Social Science, Humanities, Other)\n\n## Key Features\n\n- 13,948 multiple-choice questions across 52 subjects\n- Questions sourced from Chinese middle school, high school, college, and professional exams\n- Covers diverse domains including mathematics, physics, law, medicine, and more\n- Includes explanations for validation split questions\n- Standard benchmark for Chinese language model evaluation\n\n## Evaluation Notes\n\n- Default configuration uses **5-shot** examples from the dev split\n- Questions and prompts are in Chinese\n- Answers should follow the format: \"答案：[LETTER]\"\n- Results can be aggregated by subject or category\n- Use `subset_list` parameter to evaluate specific subjects\n",
+    "model_name": "Qwen4-35B-A3B",
+    "metrics": [
+        {
+            "identity": {
+                "name": "accuracy",
+                "aggregation": "mean",
+                "dimensions": {}
+            },
+            "legacy_name": null,
+            "num": 156,
+            "num_correct": 143,
+            "score": 0.9167,
+            "macro_score": 0.9136,
+            "categories": [
+                {
+                    "name": [
+                        "Humanities"
+                    ],
+                    "num": 33,
+                    "num_correct": 29,
+                    "score": 0.8788,
+                    "macro_score": 0.8788,
+                    "subsets": [
+                        {
+                            "name": "modern_chinese_history",
+                            "score": 0.6667,
+                            "num": 3,
+                            "num_correct": 2,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "ideological_and_moral_cultivation",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "logic",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "law",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "chinese_language_and_literature",
+                            "score": 0.6667,
+                            "num": 3,
+                            "num_correct": 2,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "art_studies",
+                            "score": 0.6667,
+                            "num": 3,
+                            "num_correct": 2,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "professional_tour_guide",
+                            "score": 0.6667,
+                            "num": 3,
+                            "num_correct": 2,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "legal_professional",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "high_school_chinese",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "high_school_history",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "middle_school_history",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        }
+                    ]
+                },
+                {
+                    "name": [
+                        "Other"
+                    ],
+                    "num": 33,
+                    "num_correct": 30,
+                    "score": 0.9091,
+                    "macro_score": 0.9091,
+                    "subsets": [
+                        {
+                            "name": "civil_servant",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "sports_science",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "plant_protection",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "basic_medicine",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "clinical_medicine",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "urban_and_rural_planner",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "accountant",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "fire_engineer",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "environmental_impact_assessment_engineer",
+                            "score": 0.6667,
+                            "num": 3,
+                            "num_correct": 2,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "tax_accountant",
+                            "score": 0.6667,
+                            "num": 3,
+                            "num_correct": 2,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "physician",
+                            "score": 0.6667,
+                            "num": 3,
+                            "num_correct": 2,
+                            "metadata": null,
+                            "is_aggregate": false
+                        }
+                    ]
+                },
+                {
+                    "name": [
+                        "STEM"
+                    ],
+                    "num": 60,
+                    "num_correct": 56,
+                    "score": 0.9333,
+                    "macro_score": 0.9333,
+                    "subsets": [
+                        {
+                            "name": "computer_network",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "operating_system",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "computer_architecture",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "college_programming",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "college_physics",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "college_chemistry",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "advanced_mathematics",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "probability_and_statistics",
+                            "score": 0.6667,
+                            "num": 3,
+                            "num_correct": 2,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "discrete_mathematics",
+                            "score": 0.6667,
+                            "num": 3,
+                            "num_correct": 2,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "electrical_engineer",
+                            "score": 0.6667,
+                            "num": 3,
+                            "num_correct": 2,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "metrology_engineer",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "high_school_mathematics",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "high_school_physics",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "high_school_chemistry",
+                            "score": 0.6667,
+                            "num": 3,
+                            "num_correct": 2,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "high_school_biology",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "middle_school_mathematics",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "middle_school_biology",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "middle_school_physics",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "middle_school_chemistry",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "veterinary_medicine",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        }
+                    ]
+                },
+                {
+                    "name": [
+                        "Social Science"
+                    ],
+                    "num": 30,
+                    "num_correct": 28,
+                    "score": 0.9333,
+                    "macro_score": 0.9333,
+                    "subsets": [
+                        {
+                            "name": "college_economics",
+                            "score": 0.6667,
+                            "num": 3,
+                            "num_correct": 2,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "business_administration",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "marxism",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "mao_zedong_thought",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "education_science",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "teacher_qualification",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "high_school_politics",
+                            "score": 0.6667,
+                            "num": 3,
+                            "num_correct": 2,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "high_school_geography",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "middle_school_politics",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        },
+                        {
+                            "name": "middle_school_geography",
+                            "score": 1.0,
+                            "num": 3,
+                            "num_correct": 3,
+                            "metadata": null,
+                            "is_aggregate": false
+                        }
+                    ]
+                }
+            ],
+            "semantics": {
+                "semantic_id": "quality.accuracy.ratio",
+                "metric_name": "Accuracy",
+                "display_name": null,
+                "kind": "quality",
+                "direction": "higher_is_better",
+                "raw_unit": null,
+                "value_range": {
+                    "min": 0.0,
+                    "max": 1.0
+                },
+                "display_kind": "percent",
+                "display_multiplier": 100.0,
+                "display_unit": "%",
+                "display_precision": 1
+            }
+        }
+    ],
+    "analysis": "N/A",
+    "perf_metrics": {
+        "summary": {
+            "n_samples": 156,
+            "latency": {
+                "mean": 22.664585,
+                "std": 29.571509,
+                "min": 0.686796,
+                "25%": 7.240399,
+                "50%": 11.370809,
+                "75%": 23.004628,
+                "90%": 55.346031,
+                "99%": 144.527128,
+                "max": 178.977596
+            },
+            "throughput": {
+                "avg_output_tps": 25.91,
+                "avg_req_ps": 0.0441
+            },
+            "usage": {
+                "input_tokens": {
+                    "mean": 1072.884615,
+                    "std": 508.845879,
+                    "min": 458.0,
+                    "25%": 767.75,
+                    "50%": 949.5,
+                    "75%": 1246.5,
+                    "90%": 1482.0,
+                    "99%": 3403.35,
+                    "max": 3455.0
+                },
+                "output_tokens": {
+                    "mean": 587.230769,
+                    "std": 846.734622,
+                    "min": 10.0,
+                    "25%": 177.5,
+                    "50%": 267.0,
+                    "75%": 590.75,
+                    "90%": 1486.0,
+                    "99%": 4096.0,
+                    "max": 4096.0
+                },
+                "total_tokens": {
+                    "mean": 1660.115385,
+                    "std": 1069.373509,
+                    "min": 526.0,
+                    "25%": 1000.25,
+                    "50%": 1389.5,
+                    "75%": 1783.5,
+                    "90%": 2868.0,
+                    "99%": 5479.4,
+                    "max": 6911.0
+                },
+                "total_input_tokens": 167370,
+                "total_output_tokens": 91608,
+                "total_tokens_count": 258978
+            }
+        },
+        "coverage": {
+            "requests_with_metrics": 156,
+            "total_requests": 156
+        },
+        "metric_semantics": {
+            "n_samples": {
+                "semantic_id": "diagnostic.count.items",
+                "metric_name": "Samples",
+                "display_name": null,
+                "kind": "diagnostic",
+                "direction": "none",
+                "raw_unit": null,
+                "value_range": null,
+                "display_kind": "number",
+                "display_multiplier": null,
+                "display_unit": null,
+                "display_precision": 0
+            },
+            "latency": {
+                "semantic_id": "perf.latency.seconds",
+                "metric_name": "Latency",
+                "display_name": null,
+                "kind": "quality",
+                "direction": "lower_is_better",
+                "raw_unit": "s",
+                "value_range": null,
+                "display_kind": "number",
+                "display_multiplier": null,
+                "display_unit": "s",
+                "display_precision": 3
+            },
+            "throughput.avg_output_tps": {
+                "semantic_id": "perf.throughput.tokens_per_second",
+                "metric_name": "Output Throughput",
+                "display_name": null,
+                "kind": "quality",
+                "direction": "higher_is_better",
+                "raw_unit": "tok/s",
+                "value_range": null,
+                "display_kind": "number",
+                "display_multiplier": null,
+                "display_unit": "tok/s",
+                "display_precision": 2
+            },
+            "throughput.avg_req_ps": {
+                "semantic_id": "perf.throughput.requests_per_second",
+                "metric_name": "Request Throughput",
+                "display_name": null,
+                "kind": "quality",
+                "direction": "higher_is_better",
+                "raw_unit": "req/s",
+                "value_range": null,
+                "display_kind": "number",
+                "display_multiplier": null,
+                "display_unit": "req/s",
+                "display_precision": 2
+            },
+            "usage.input_tokens": {
+                "semantic_id": "diagnostic.count.items",
+                "metric_name": "Input Tokens",
+                "display_name": null,
+                "kind": "diagnostic",
+                "direction": "none",
+                "raw_unit": null,
+                "value_range": null,
+                "display_kind": "number",
+                "display_multiplier": null,
+                "display_unit": null,
+                "display_precision": 0
+            },
+            "usage.output_tokens": {
+                "semantic_id": "diagnostic.count.items",
+                "metric_name": "Output Tokens",
+                "display_name": null,
+                "kind": "diagnostic",
+                "direction": "none",
+                "raw_unit": null,
+                "value_range": null,
+                "display_kind": "number",
+                "display_multiplier": null,
+                "display_unit": null,
+                "display_precision": 0
+            },
+            "usage.total_tokens": {
+                "semantic_id": "diagnostic.count.items",
+                "metric_name": "Total Tokens",
+                "display_name": null,
+                "kind": "diagnostic",
+                "direction": "none",
+                "raw_unit": null,
+                "value_range": null,
+                "display_kind": "number",
+                "display_multiplier": null,
+                "display_unit": null,
+                "display_precision": 0
+            }
+        }
+    },
+    "primary_metric_identity": {
+        "name": "accuracy",
+        "aggregation": "mean",
+        "dimensions": {}
+    },
+    "primary_metric_unavailable_reason": null,
+    "judge_summary": null,
+    "execution_summary": {
+        "requested": 156,
+        "succeeded": 156,
+        "errored": 0,
+        "incomplete": false,
+        "subsets": {
+            "computer_network": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "operating_system": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "computer_architecture": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "college_programming": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "college_physics": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "college_chemistry": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "advanced_mathematics": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "probability_and_statistics": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "discrete_mathematics": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "electrical_engineer": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "metrology_engineer": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "high_school_mathematics": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "high_school_physics": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "high_school_chemistry": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "high_school_biology": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "middle_school_mathematics": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "middle_school_biology": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "middle_school_physics": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "middle_school_chemistry": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "veterinary_medicine": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "college_economics": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "business_administration": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "marxism": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "mao_zedong_thought": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "education_science": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "teacher_qualification": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "high_school_politics": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "high_school_geography": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "middle_school_politics": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "middle_school_geography": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "modern_chinese_history": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "ideological_and_moral_cultivation": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "logic": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "law": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "chinese_language_and_literature": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "art_studies": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "professional_tour_guide": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "legal_professional": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "high_school_chinese": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "high_school_history": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "middle_school_history": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "civil_servant": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "sports_science": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "plant_protection": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "basic_medicine": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "clinical_medicine": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "urban_and_rural_planner": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "accountant": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "fire_engineer": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "environmental_impact_assessment_engineer": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "tax_accountant": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            },
+            "physician": {
+                "requested": 3,
+                "succeeded": 3,
+                "errored": 0
+            }
+        }
+    },
+    "num": 156
+}
